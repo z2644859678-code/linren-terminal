@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 安全漏洞 / 凭据泄漏
+    url: https://github.com/z2644859678-code/linren-terminal/security/advisories/new
+    about: 请勿在公开 issue 报告安全问题，见 SECURITY.md
+  - name: 使用与讨论
+    url: https://github.com/z2644859678-code/linren-terminal/discussions
+    about: 使用问题与经验交流（若维护者已开启 Discussions）

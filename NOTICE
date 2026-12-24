@@ -1,0 +1,149 @@
+LinRen Terminal
+Copyright 2026 linren
+
+This product includes software developed by third parties. The notices
+below are reproduced as required by their licenses. Full license texts
+and the complete per-package copyright notices are in LICENSES/.
+See THIRD_PARTY_NOTICES.md for the component-by-component inventory.
+
+================================================================================
+Husk runtime 0.0.49 (Apache License 2.0)
+Upstream: https://github.com/xishanp/Husk
+The following is a verbatim copy of the upstream NOTICE file, reproduced
+as required by Apache License 2.0 section 4(d). A byte-identical copy is
+also kept at LICENSES/Husk-NOTICE.txt.
+================================================================================
+
+Husk
+Copyright 2026 戏山 (xishanp)
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+--------------------------------------------------------------------------------
+Trademarks
+
+"Android" is a trademark of Google LLC. "Ubuntu" is a trademark of Canonical Ltd.
+"GNOME" is a trademark of the GNOME Foundation. "Termux", "proot" and
+"proot-distro" refer to projects of their respective authors. Husk is not
+affiliated with, endorsed by, or sponsored by any of them.
+
+--------------------------------------------------------------------------------
+Third-party components
+
+1) Build-time Rust crates. Husk is written in Rust; its dependencies are resolved
+   by Cargo at build time and are not vendored here. Each crate keeps its own
+   license; the build does not redistribute them.
+
+2) One glibc artifact, used as a build input:
+
+     tools/loader/ld-noble2404-ld.so   the unmodified dynamic loader from the
+                                       Ubuntu 24.04 archive (`libc6`, arm64)
+
+   glibc is licensed under the GNU Lesser General Public License v2.1 or later.
+   It is redistributed unmodified solely so the loader can be rebuilt without a
+   rootfs at hand; `docs/ENGINEERING.md` records its sha256. Corresponding
+   source is available from the upstream GNU C Library and from the Ubuntu
+   archive for the same version.
+
+   Everything derived from it (`ld-embedded.so`, `libc-nop.so.6`,
+   `libpath_shim.so`) is a build output: `make loader` produces it locally and it
+   is not part of this source tree. Same for the App's own `jniLibs/*.so`, which
+   `make apk` builds. None of these are covered by the Apache License 2.0 that
+   applies to Husk's own source.
+
+   A distribution release that only needs to run Husk does not require these
+   files; see `docs/RUNNING.md`.
+
+3) Brand assets under `docs/assets/brand/` are original artwork created for this
+   project and are covered by the same license as the rest of the repository.
+
+4) No part of the LinuxHub application, its private data, or its rootfs images is
+   included in this repository.
+
+5) FristOneRR PanVK 1.2.0 snapshot, redistributed in release bundles only when a
+   Mali kbase device is present:
+
+     vendor/panvk/fristonerr-1.2.0-mali-g77/
+
+   Source: https://github.com/FristOneRR-Admin/FristOneRR-Panvk-Source
+   Pinned source commit: 0c9dce35094dbe89c412b79bf57c6067c7b97e59
+   Base: funnymdzz/mesa @ 6598829019c0746aa8e473b4ae1c980cbfa6ea4b
+   License: MIT (Mesa and FristOneRR changes), with the original license text at
+   the path above. `PROVENANCE.md` records the ELF Build ID, SHA-256 and the
+   source patches applied by this project. This is a community build, not an
+   official Mesa release and not an Adreno/Turnip driver.
+
+6) ZenithBlue universal PanVK v26.3.1 snapshot plus runtime dependencies:
+
+     vendor/panvk/zenithblue-26.3.1-universal/
+
+   Source: https://github.com/zenithblue-oss/panvk-kbase-android
+   Pinned release: panvk-kbase-v26.3.1
+   Driver identity: Mesa 26.3.0-devel (git 795ca7ff3e), community kbase build.
+   License: MIT (Mesa / upstream changes), with the original license text at the
+   path above. The directory also contains SPIRV-Tools under Apache-2.0 and
+   Wayland/XCB runtime libraries with their license texts. `PROVENANCE.md` and
+   `SHA256SUMS` pin every redistributed artifact.
+
+7) `tools/husk-gpu-probe/` is original Husk code under the repository's Apache-2.0
+   license. The prebuilt ELF is provided to keep host App packaging reproducible.
+
+================================================================================
+Addendum by LinRen Terminal (not part of the upstream NOTICE)
+================================================================================
+
+Scope of the Husk components actually redistributed here
+  Only the "shell-only" arm64 variant of Husk 0.0.49 is bundled, at
+  app/src/main/assets/husk/arm64-v8a/. Its RUNTIME-IDENTITY records
+  commit=eb7fb73f0d27, version=0.0.49, variant=shell-only, and explicitly
+  marks panvk_driver_sha256, pipewire_plugin_sha256 and icd_sha256 as
+  "missing". The GPU driver snapshots described in upstream NOTICE items 5
+  and 6, the GPU probe tool (item 7) and the Rust crate sources (item 1) are
+  therefore NOT redistributed by this project. They are quoted above only
+  because Apache-2.0 section 4(d) requires the upstream NOTICE to be
+  reproduced verbatim.
+
+glibc / LGPL-2.1-or-later
+  The bundled libc.so.6 (sha256 a09bae8aee81834d74c229ce8419b3ebac0b6209466
+  1730179cc13ea6c2fbf00) originates from the Ubuntu 24.04 arm64 libc6 package
+  as referenced by the upstream NOTICE. Its license text is provided at
+  LICENSES/LGPL-2.1.txt and LICENSES/GPL-2.0.txt. Corresponding source can be
+  obtained from the Ubuntu archive for the exact package version, or from
+  https://www.gnu.org/software/libc/ . No modifications were made to it by
+  this project.
+
+Ubuntu base rootfs
+  app/src/main/assets/husk/arm64-v8a/ubuntu-base-arm64.tar.gz is the Ubuntu
+  24.04 (noble) arm64 base image, redistributed unmodified. "Ubuntu" is a
+  trademark of Canonical Ltd.; this project is not affiliated with, endorsed
+  by, or sponsored by Canonical. The image contains 91 dpkg packages; the
+  verbatim /usr/share/doc/<pkg>/copyright notice of each of the 88 packages
+  that ships one is reproduced under LICENSES/ubuntu-base-24.04/copyright/,
+  and the package/version inventory is in LICENSES/ubuntu-base-24.04/packages.tsv.
+  Corresponding source for every package is available from the Ubuntu
+  archive at https://archive.ubuntu.com/ubuntu/ and
+  https://launchpad.net/ubuntu/+source/<package>.
+
+Modified upstream files
+  The upstream Husk install/session scripts are used unmodified in this
+  repository. Files authored by this project (see THIRD_PARTY_NOTICES.md)
+  are new works and carry no upstream copyright notices.
+
+Application icon
+  The launcher icons under app/src/main/res/mipmap-*/ (ic_launcher*.png)
+  were generated locally with the "QteaMix" anime-chibi image model running
+  on-device (NPU), and then resized/masked into Android adaptive-icon assets.
+  Generation parameters recorded by the generator: steps 20, CFG 7.0,
+  seed 2280274804, size 2048x2048. No third-party image file was copied into
+  this repository, and the model weights used for generation are NOT
+  distributed here. The icons are offered under the same Apache-2.0 license
+  as the rest of this project's own work; no exclusive copyright is claimed
+  over any third-party character or trademark elements that the generated
+  artwork may resemble, and no such elements are licensed by this NOTICE.
+
+Trademarks
+  "Android" is a trademark of Google LLC. "Ubuntu" is a trademark of
+  Canonical Ltd. "DeepSeek", "OpenAI", "SiliconFlow" and other API provider
+  names appearing in the UI refer to services of their respective owners.
+  This project is not affiliated with, endorsed by, or sponsored by any of
+  them, and no trademark license is granted by the Apache License 2.0.

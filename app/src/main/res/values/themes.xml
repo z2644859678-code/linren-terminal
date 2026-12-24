@@ -1,0 +1,8 @@
+<resources>
+    <style name="Theme.LinRen" parent="android:Theme.Material.NoActionBar">
+        <item name="android:statusBarColor">#11151B</item>
+        <item name="android:navigationBarColor">#11151B</item>
+        <item name="android:windowBackground">#11151B</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>

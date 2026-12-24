@@ -1,0 +1,78 @@
+name: Build LinRen Terminal APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Run agent security regression tests
+        run: python -m unittest discover -s tests
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK 34 and build-tools
+        run: sdkmanager "platforms;android-34" "build-tools;35.0.0"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Validate signing configuration
+        id: signing
+        env:
+          KEYSTORE_B64: ${{ secrets.LINREN_KEYSTORE_BASE64 }}
+          LINREN_STORE_PASS: ${{ secrets.LINREN_STORE_PASS }}
+          LINREN_KEY_PASS: ${{ secrets.LINREN_KEY_PASS }}
+          LINREN_KEY_ALIAS: ${{ secrets.LINREN_KEY_ALIAS }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            test -n "$LINREN_STORE_PASS" || { echo "::error::LINREN_STORE_PASS is required with a release keystore"; exit 1; }
+            test -n "$LINREN_KEY_PASS" || { echo "::error::LINREN_KEY_PASS is required with a release keystore"; exit 1; }
+            test -n "$LINREN_KEY_ALIAS" || { echo "::error::LINREN_KEY_ALIAS is required with a release keystore"; exit 1; }
+            umask 077
+            printf '%s' "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/linren.jks"
+            keytool -list -keystore "$RUNNER_TEMP/linren.jks" \
+              -storepass "$LINREN_STORE_PASS" -alias "$LINREN_KEY_ALIAS" >/dev/null
+            echo "keystore=$RUNNER_TEMP/linren.jks" >> "$GITHUB_OUTPUT"
+            echo "artifact_name=linren-terminal-arm64-signed" >> "$GITHUB_OUTPUT"
+          else
+            if [ -n "$LINREN_STORE_PASS" ] || [ -n "$LINREN_KEY_PASS" ] || [ -n "$LINREN_KEY_ALIAS" ]; then
+              echo "::error::Signing password and alias secrets require LINREN_KEYSTORE_BASE64"
+              exit 1
+            fi
+            echo "No release keystore configured; building an unsigned verification APK."
+            echo "keystore=" >> "$GITHUB_OUTPUT"
+            echo "artifact_name=linren-terminal-arm64-unsigned-build" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build arm64 APK
+        env:
+          LINREN_KEYSTORE: ${{ steps.signing.outputs.keystore }}
+          LINREN_STORE_PASS: ${{ secrets.LINREN_STORE_PASS }}
+          LINREN_KEY_PASS: ${{ secrets.LINREN_KEY_PASS }}
+          LINREN_KEY_ALIAS: ${{ secrets.LINREN_KEY_ALIAS }}
+        run: gradle assembleRelease --no-daemon
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.signing.outputs.artifact_name }}
+          path: app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error

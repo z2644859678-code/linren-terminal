@@ -1,0 +1,9 @@
+commit=eb7fb73f0d27
+version=0.0.49
+variant=shell-only
+loader_sha256=5e83f0701343314072cbe0832c8ba3941c1fbccdc2bb8945f2f2f5f7d71cfae2
+libc_sha256=a09bae8aee81834d74c229ce8419b3ebac0b62094661730179cc13ea6c2fbf00
+pipewire_plugin_sha256=missing
+panvk_driver_sha256=missing
+icd_sha256=missing
+built=2026-12-22T15:20:51Z

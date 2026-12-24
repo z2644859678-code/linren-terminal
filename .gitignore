@@ -1,0 +1,36 @@
+# Gradle / Android 构建产物
+.gradle/
+build/
+*/build/
+.idea/
+*.iml
+local.properties
+.cxx/
+.externalNativeBuild/
+
+# 签名凭据 —— 切勿提交
+*.jks
+*.keystore
+*.p12
+*.pem
+*.key
+keystore.properties
+signing.properties
+
+# 构建产物与临时文件
+*.apk
+*.apk.idsig
+*.aab
+*.log
+*.tmp
+*.swp
+.DS_Store
+
+# 本地环境
+.env
+.env.*
+!.env.example
+
+# Python 编译缓存（勿进入 assets / APK）
+__pycache__/
+*.py[cod]

@@ -1,0 +1,436 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0B0D16" />
+  <meta name="application-name" content="LinRen终端" />
+  <link rel="icon" href="assets/icon-48.png" />
+  <link rel="apple-touch-icon" href="assets/icon-192.png" />
+  <title>LinRen终端</title>
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+  <div id="app" class="app panel-open">
+
+    <!-- 宇宙环境光晕（纯装饰，不影响命中测试） -->
+    <div class="ambient" aria-hidden="true"></div>
+
+    <main class="page">
+      <!-- ============ 1. 顶部运行终端卡片 [图片 y104–632 → CSS y74–451] ============ -->
+      <section class="card term-card" id="termCard">
+        <header class="term-head">
+          <button type="button" class="term-icon-btn" id="btnAbout" title="设置" aria-label="设置">
+            <img class="term-icon" id="termIcon" src="assets/icon-192.png" alt="LinRen终端" />
+          </button>
+          <h1 class="term-title">LinRen终端 1.0.22 · Husk guest 控制台</h1>
+          <span id="runState" class="run-state" data-level="idle"><i class="dot"></i><span id="runStateText">就绪</span></span>
+        </header>
+
+        <!-- 状态徽标区：全部由后端 status / SSE 写入，前端不伪造 -->
+        <div class="meta-strip" id="metaStrip">
+          <span class="meta-tag" id="metaGuest" data-short="guest" title="点击查看完整名称">guest · 检测中</span>
+          <span class="meta-tag" id="metaSession" data-short="session" title="点击查看完整名称">会话 · 未绑定</span>
+          <div class="meta-pop hidden" id="metaPop"></div>
+        </div>
+
+        <div class="exec-result" id="execResult" data-level="idle">
+          <span class="exec-label">执行结果</span>
+          <span class="exec-value" id="execResultText">等待后端返回结果</span>
+        </div>
+        <div class="state-bar" id="stateBar"></div>
+
+        <div class="terminal" id="terminal" aria-live="polite"></div>
+        <p class="rule-hint">仅提交明确标记的命令；自然语言、JSON 与占位提示不会进入 shell 队列。</p>
+
+        <!-- 工具腰带 [图片 y441–518 → CSS h55] -->
+        <div class="log-tools">
+          <input type="search" id="logSearch" class="log-search" placeholder="搜索日志" aria-label="搜索日志" />
+          <button type="button" class="mini-btn" id="btnCopyLog">复制</button>
+          <button type="button" class="mini-btn" id="btnExportLog">导出</button>
+          <button type="button" class="mini-btn" id="btnFoldLog">折叠输出</button>
+          <button type="button" class="mini-btn" id="btnGoBottom">回到底部</button>
+          <span class="log-count" id="logCount">0 行</span>
+        </div>
+
+        <!-- 输入与动作行 [图片 y518–632 → CSS h81] -->
+        <div class="input-row">
+          <button type="button" class="fold-key" id="btnTogglePanel" title="收起操作界面（终端全屏）" aria-label="收起操作界面">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M7 8l5-5 5 5"/><path d="M7 16l5 5 5-5"/>
+            </svg>
+          </button>
+          <textarea class="cmd-input" id="cmdInput" rows="1" placeholder="输入 shell 命令…" spellcheck="false" autocomplete="off"></textarea>
+          <button type="button" class="send-btn" id="sendBtn">发送</button>
+          <button type="button" class="send-btn stop-btn hidden" id="stopBtn">停止</button>
+        </div>
+      </section>
+
+      <!-- ============ 2. 快捷操作区 [图片 y665–841 → CSS y475–601] ============ -->
+      <section class="quick">
+        <div class="quick-labels">
+          <span>快捷操作 · Husk guest</span>
+          <span id="backendState" class="conn-state">检测后端…</span>
+        </div>
+        <div class="quick-caps">
+          <button type="button" class="chip" data-action="update">更新源</button>
+          <button type="button" class="chip" data-action="pkgs">已装软件</button>
+          <button type="button" class="chip" data-action="addr">查看地址</button>
+          <button type="button" class="chip" data-action="sysinfo">系统信息</button>
+          <button type="button" class="chip" data-action="svc">服务状态</button>
+          <button type="button" class="chip" data-action="diag">进程诊断</button>
+          <button type="button" class="chip" data-action="clear">清空终端</button>
+          <button type="button" class="chip" id="btnToggleTasks">后台任务</button>
+        </div>
+      </section>
+
+      <!-- 后台任务 / 锁诊断 / dpkg 恢复（原有功能，默认收起） -->
+      <section class="card task-panel hidden" id="taskPanel">
+        <div class="task-head">
+          <strong>后台任务与恢复</strong>
+          <button type="button" class="mini-btn" id="btnRefreshTasks">刷新状态</button>
+          <button type="button" class="mini-btn" id="btnDiagLocks">锁诊断</button>
+          <button type="button" class="mini-btn" id="btnAptRecover">dpkg 修复</button>
+        </div>
+        <div class="task-row">
+          <input type="text" id="bgCommand" class="cfg-input" placeholder="长任务命令，如 apt-get install -y build-essential" />
+          <button type="button" class="cfg-btn primary" id="btnStartBg">后台运行</button>
+        </div>
+        <div class="task-meta" id="taskMeta">无运行中的后台任务</div>
+        <pre class="task-log" id="taskLog"></pre>
+        <div class="task-actions">
+          <button type="button" class="cfg-btn" id="btnCancelBg">取消任务</button>
+          <button type="button" class="cfg-btn" id="btnTaskLog">查看日志尾部</button>
+        </div>
+      </section>
+
+      <!-- ============ 3. 底部 50:50 分栏 [图片 y875–1240 → CSS y625–886] ============ -->
+      <section class="workspace" id="sidePanel">
+        <!-- 左栏：会话管理 -->
+        <div class="panel-left">
+          <button type="button" class="session-new" id="btnNewSession">新建会话</button>
+          <div class="session-list" id="sessionList"></div>
+        </div>
+
+        <!-- 右栏：当前模型与 API 配置（默认内嵌卡片；点 ∨ / 展开键变浮层） -->
+        <div class="sheet-mask hidden" id="sheetMask"></div>
+        <div class="api-sheet" id="apiSheet" role="dialog" aria-modal="false" aria-label="当前模型与API配置">
+          <div class="sheet-handle" id="sheetHandle"><span></span></div>
+          <div class="card config-card">
+            <div class="config-title">
+              <button type="button" class="config-title-btn" id="btnOpenApi">当前模型与API配置</button>
+              <button type="button" class="collapse-chevron" id="btnCollapsePanel" aria-label="收起或展开配置">⌄</button>
+            </div>
+            <div class="config-body" id="configBody">
+
+              <!-- 模型行：动态下拉 + 拉取模型 + AI 开关 -->
+              <div class="model-row">
+                <select id="modelSelect" class="model-select">
+                  <option value="">未拉取</option>
+                </select>
+                <button type="button" class="cfg-btn primary model-fetch" id="btnModels">拉取模型</button>
+                <div class="switch-wrap">
+                  <span id="aiSwitchLabel">开启</span>
+                  <div class="switch on" id="aiSwitch" role="switch" aria-checked="true" tabindex="0"></div>
+                </div>
+              </div>
+              <div class="model-status" id="modelStatus" data-level="idle">未拉取</div>
+              <p class="cfg-hint" id="modelIdHint"
+                 title="必须填写服务商返回的完整 ID，通常包含命名空间前缀，不能只写模型简称；点「手动输入」可展开输入完整 ID">必须填写服务商返回的完整 ID，通常包含命名空间前缀，不能只写模型简称<button type="button" class="hint-link" id="btnManualModel" title="手动输入完整模型 ID（配置展开态）">手动输入</button></p>
+
+              <div class="field">
+                <label class="field-label" for="apiUrl">API BaseURL</label>
+                <div class="secret-row">
+                  <input id="apiUrl" class="cfg-input" type="text" placeholder="https://api.siliconflow.cn/v1" />
+                  <span class="field-icon" aria-hidden="true">⌁</span>
+                </div>
+                <p class="cfg-hint" id="apiUrlHint"
+                   title="填写到 /v1，不要包含 /chat/completions；示例 https://api.siliconflow.cn/v1">填写到 /v1，不要包含 /chat/completions；示例 https://api.siliconflow.cn/v1</p>
+              </div>
+              <div class="field">
+                <label class="field-label" for="apiKey">API Key</label>
+                <div class="secret-row">
+                  <input id="apiKey" class="cfg-input" type="password" placeholder="密文密钥" autocomplete="off" />
+                  <button type="button" class="eye-btn" id="btnToggleKey" aria-label="显示或隐藏密钥">👁</button>
+                </div>
+              </div>
+              <label class="remember"><input type="checkbox" id="rememberKey" /> 在此设备记住密钥</label>
+
+              <select id="apiPlatform" class="hidden-select">
+                <option value="deepseek">DeepSeek</option>
+                <option value="openai">OpenAI / GPT</option>
+                <option value="siliconflow">硅基流动 SiliconFlow</option>
+                <option value="custom">自定义兼容接口</option>
+              </select>
+              <!-- 环境标签由后端 /api/status 写入，仅保留 DOM 依赖，不占主界面位置 -->
+              <input id="phoneModel" class="cfg-input readonly env-tag sr-only" type="text" placeholder="环境标签" readonly />
+
+              <!-- 展开浮层中的模型细节：列表完全来自 {baseUrl}/models -->
+              <div class="model-module detail-only">
+                <div class="module-title">可用模型 · 自动拉取</div>
+                <div class="model-actions">
+                  <button type="button" class="cfg-btn" id="btnRetryModels">重试</button>
+                </div>
+                <input type="search" id="modelSearch" class="cfg-input" placeholder="搜索模型 ID" aria-label="搜索模型" />
+                <input id="modelManual" class="cfg-input" type="text" placeholder="手动输入服务商返回的完整模型 ID（兜底，优先使用）" />
+                <p class="dim-text">兜底入口保留：手动值优先于下拉选择。模型列表完全来自 {baseUrl}/models 接口返回，不预置固定列表。</p>
+              </div>
+
+              <div class="field detail-only">
+                <label class="field-label" for="taskPrompt">任务提示词</label>
+                <textarea id="taskPrompt" class="cfg-input cfg-textarea" rows="2" placeholder="任务提示词"></textarea>
+              </div>
+              <div class="status-line" id="apiStatus">未测试</div>
+              <div class="config-actions">
+                <button type="button" class="cfg-btn" id="btnTest" disabled
+                        title="请先拉取并选择模型，或手动输入完整模型 ID">测试</button>
+                <button type="button" class="cfg-btn primary" id="btnSave">保存</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- ===== 停止交互 P0 弹窗 ===== -->
+    <div class="modal hidden" id="stopModal" role="dialog" aria-modal="true">
+      <div class="modal-card stop-card">
+        <h2 class="modal-title">当前任务尚未完成</h2>
+        <div class="stop-detail" id="stopDetail"></div>
+        <div class="stop-actions">
+          <button type="button" class="cfg-btn tall" id="btnStopContinue">继续运行</button>
+          <button type="button" class="cfg-btn tall danger" id="btnStopExecute">停止执行</button>
+          <button type="button" class="cfg-btn tall danger-solid" id="btnStopDelete">删除会话</button>
+        </div>
+        <p class="stop-feedback hidden" id="stopFeedback"></p>
+      </div>
+    </div>
+
+    <!-- ===== 删除会话弹窗 ===== -->
+    <div class="modal hidden" id="deleteModal" role="dialog" aria-modal="true">
+      <div class="modal-card delete-card">
+        <div class="modal-head">
+          <strong class="modal-title">永久删除该会话？</strong>
+          <button type="button" class="icon-btn" id="btnCloseDelete" title="关闭">✕</button>
+        </div>
+        <div class="modal-body">
+          <p id="deleteMsg">将会停止本会话任务，清除本会话全部对话日志。⚠️公共插件、系统运行环境为多会话共享，不会被删除，其他会话不受影响。</p>
+          <div class="detail-box ok-box">
+            <div class="detail-title">✅ 本会话销毁</div>
+            <p>PTY 进程、排队命令、AI 任务、会话私有日志、会话私有插件实例</p>
+          </div>
+          <div class="detail-box keep-box">
+            <div class="detail-title">✅ 保留（共享）</div>
+            <p>全局共享插件、MCP 服务、Husk-guest 环境、API 密钥配置（其他会话继续正常使用）</p>
+          </div>
+          <div class="ref-box" id="deleteRefs">共享插件引用计数：查询中…</div>
+          <div class="action-row">
+            <button type="button" class="cfg-btn" id="btnCancelDelete">取消</button>
+            <button type="button" class="cfg-btn danger-solid" id="btnConfirmDelete">确认删除</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ===== 高级设置页 ===== -->
+    <div class="modal hidden" id="advancedModal" role="dialog" aria-modal="true">
+      <div class="modal-card advanced-card">
+        <div class="modal-head">
+          <strong>设置 · 高级</strong>
+          <button type="button" class="icon-btn" id="btnCloseAdvanced" title="关闭">✕</button>
+        </div>
+        <div class="modal-body">
+          <div class="detail-box ai-box" id="aiConstraintsBox">
+            <div class="detail-title">AI 执行约束（底层硬性规则）</div>
+            <ul>
+              <li>禁止自然语言、JSON、提示文本送入 shell 命令队列；只有明确标记的命令才提交执行。</li>
+              <li>占位提示文字 &lt;缺失包名&gt; 不能作为可执行命令。</li>
+              <li>状态颜色必须等待后端返回真实结果，前端不伪造成功 / 停止状态。</li>
+              <li>实验 PTY / detach 能力仅在本页，不作为主界面宣传功能。</li>
+            </ul>
+          </div>
+          <div class="detail-box">
+            <div class="detail-title">实验能力（默认关闭）</div>
+            <p>持久 PTY / 分步编排 / 状态自检。开启前会展示风险与「无法解决的问题」清单，由你决定是否启用。</p>
+            <button type="button" class="cfg-btn wide" id="btnOpenCaps">打开实验能力面板</button>
+          </div>
+          <div class="detail-box state-box">
+            <div class="detail-title">分层状态（来自后端 / SSE）</div>
+            <div id="stateFlagsBox" class="dim-text">等待状态上报…</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ===== 设置页：左上角图标点开 ===== -->
+    <div class="settings-page hidden" id="aboutModal" role="dialog" aria-modal="true" aria-label="设置">
+      <header class="settings-head">
+        <button type="button" class="settings-back" id="btnCloseAbout" aria-label="返回">‹</button>
+        <div class="settings-head-text">
+          <strong>设置</strong>
+          <span>开发者 · 能力边界 · 已知问题</span>
+        </div>
+        <span class="settings-ver">v<span id="appVersion">1.0.0</span></span>
+      </header>
+
+      <nav class="settings-nav" aria-label="设置分区">
+        <a href="#sec-developer">开发者与介绍</a>
+        <a href="#sec-effects">能实现的效果</a>
+        <a href="#sec-unique">独有的能力</a>
+        <a href="#sec-ai">AI 约束与实验能力</a>
+        <a href="#sec-drawbacks">软件缺点</a>
+        <a href="#sec-unknown">不确定问题</a>
+        <a href="#sec-facts">版本与验证</a>
+      </nav>
+
+      <div class="settings-body">
+        <div class="settings-brand glass">
+          <img src="assets/icon-192.png" alt="LinRen终端" />
+          <div>
+            <div class="about-name">LinRen终端</div>
+            <div class="about-ver">单 APK · 内置 Husk 0.0.49 · Ubuntu 24.04.3 LTS arm64</div>
+            <p>移动端深色开发者 HUD。页面由 guest 内 linren-agent 同源托管，命令经本地 HTTP(SSE) 投递到同一 guest 会话，不依赖 Termux、系统 root 或任何外部网页。</p>
+          </div>
+        </div>
+
+        <section class="settings-sec glass" id="sec-developer">
+          <h2><i class="sec-dot cyan"></i>开发者与介绍</h2>
+          <div class="settings-grid">
+            <div class="info-cell"><b>开发方式</b><p>本地集成构建：本 APK 的应用壳、前端界面、linren-agent 与部署脚本由本项目在本机整合生成，未挂靠第三方托管服务。不存在云端账号、统计上报或远程控制端。</p></div>
+            <div class="info-cell"><b>上游组件</b><p>Husk 0.0.49 精简运行时（libld.so / husk-init / husk-session 等）、Ubuntu base arm64 rootfs、Python 3 标准库 HTTP 服务。均为随 APK 打包的本地资产。</p></div>
+            <div class="info-cell"><b>运行原理</b><p>targetSdk=28 + extractNativeLibs，nativeLibraryDir 内嵌 libld.so 绕过 seccomp/SIGSYS；BootstrapService 解包 rootfs，WebView 加载同源前端，agent 在 127.0.0.1 提供 /api/exec、/api/tasks 等接口。</p></div>
+            <div class="info-cell"><b>设计取向</b><p>所有状态颜色、退出码、停止结果都等后端真实回包；失败即停、诊断继续、依赖拦截；首启 fail-soft：记录、跳过、继续、一次汇总。</p></div>
+          </div>
+          <button type="button" class="settings-link" id="btnAdvanced">打开「设置 · 高级」›</button>
+        </section>
+
+        <section class="settings-sec glass" id="sec-effects">
+          <h2><i class="sec-dot green"></i>能实现的效果</h2>
+          <ul class="tick-list">
+            <li>联网 + <code>apt</code> 安装软件包；可运行 Python、Node 等 guest 内工具链；ADK / SillyTavern 一类项目需自行安装与验证。</li>
+            <li>命令分片投递（后端上限 200 条，前端按 <code>status.security.maxCommands</code> 分片），SSE <code>task→cmd→chunk→stop→done</code> 实时回传。</li>
+            <li>退出码 10 档语义分类、失败即停、诊断命令继续、<code>dependency_blocked</code> 依赖拦截与中文失败建议。</li>
+            <li>apt 长任务后台运行、阶段日志、取消（进程组 TERM→KILL）、<code>/api/diag/locks</code> 锁诊断、<code>/api/apt/recover</code> dpkg 恢复。</li>
+            <li>跨命令状态采用方案 B：<code>wrap_command()</code> 为每条命令注入 cwd/env，函数、别名、后台作业不跨命令持久。</li>
+            <li>日志搜索 / 高亮 / 复制 / 导出 / 折叠长输出 / 回到底部；模型列表动态取自 <code>{baseUrl}/models</code>。</li>
+            <li>多会话切换、内联改名 / 置顶 / 删除；共享插件、MCP 服务、Husk-guest、API 密钥用引用计数保留。</li>
+            <li>停止链路：abort AI/桥接请求 → cancel → forceStop → 后端 <code>/api/stop/status</code> 确认后才显示「后端确认已停止」。</li>
+          </ul>
+        </section>
+
+        <section class="settings-sec glass" id="sec-unique">
+          <h2><i class="sec-dot purple"></i>独有的能力</h2>
+          <div class="settings-grid">
+            <div class="info-cell"><b>单 App 自足</b><p>一个独立 APK 自带精简 Husk runtime、Ubuntu rootfs、中文 AI 前端与 agent；不需要 Termux、不需要 root、不依赖任何人的网页端。</p></div>
+            <div class="info-cell"><b>同源 guest 托管</b><p>界面本身就是 guest 内 agent 提供的页面，命令投递到同一 guest 会话，避免跨进程桥接带来的会话状态丢失。</p></div>
+            <div class="info-cell"><b>结构化错误模型</b><p>errorClass / riskLevel / stateFlags / shortSummary / adviseText，把原始退出码翻译为可执行的中文判断，而不是让 AI 猜日志。</p></div>
+            <div class="info-cell"><b>可选新链路（默认关闭）</b><p>持久 PTY、StepOrchestrator、StateInspector、FailureAdvisor 与 9 个新 API 全部旁路新增；旧 /api/exec 与 tasks 逐字保留。</p></div>
+            <div class="info-cell"><b>共享资源引用计数</b><p>删除会话只清本会话对话与私有实例，公共插件 / 后台任务 / 跨会话服务保持存活，返回 sharedPluginRefs 供核验。</p></div>
+            <div class="info-cell"><b>状态不伪造</b><p>自然语言、JSON、占位提示禁止进入 shell 队列；UI 语义色只随后端真实结果变化，实验能力不进主界面宣传位。</p></div>
+          </div>
+        </section>
+
+        <section class="settings-sec glass" id="sec-ai">
+          <h2><i class="sec-dot amber"></i>AI 约束与实验能力（仅在此页说明）</h2>
+          <div class="detail-box ai-box">
+            <div class="detail-title">AI 执行约束规则 · 实验能力强制遵守</div>
+            <ul>
+              <li>只有明确标记 <code>intent: "shell"</code> 且通过校验的命令才进入 shell 队列；自然语言、JSON、提示文本、占位提示 <code>&lt;缺失包名&gt;</code> 一律拦截，AI 本地兜底只展示计划不执行。</li>
+              <li>失败即停：命令失败后不继续投递后续命令，仅诊断类命令可继续；依赖未满足时标记 <code>dependency_blocked</code>。</li>
+              <li>状态颜色、退出码、停止结果必须等待后端真实回包；前端不伪造成功或已停止。</li>
+              <li>停止链路必须依次 abort AI/桥接请求 → cancel → forceStop → <code>/api/stop/status</code> 确认。</li>
+              <li>模型列表只来自 <code>{baseUrl}/models</code> 动态返回，不预置固定模型；密钥仅本机保存。</li>
+            </ul>
+          </div>
+          <div class="detail-box">
+            <div class="detail-title">实验能力（默认关闭，开启前请阅读风险）</div>
+            <p>持久 PTY、StepOrchestrator、StateInspector、FailureAdvisor 与 9 个新 API 均为旁路新增，旧 <code>/api/exec</code> 与 tasks 逐字保留。开关需同时提交 <code>enabled</code> 与 <code>ackRisks</code>；PTY 常驻有内存与 fd 泄漏风险，agent 重启后开关、PTY 表、编排记录与引用计数不恢复。</p>
+            <button type="button" class="settings-link" id="settingsOpenAdvanced">打开「设置 · 高级」（AI 约束 / 实验能力）›</button>
+          </div>
+          <div class="settings-note">这些约束与提示已从主界面 AI 配置区移出；主界面只保留拉取模型、AI 开关、地址、密钥、记住密钥、测试、保存。</div>
+        </section>
+
+        <section class="settings-sec glass warn-sec" id="sec-drawbacks">
+          <h2><i class="sec-dot amber"></i>软件缺点（已知，未掩饰）</h2>
+          <ul class="cross-list">
+            <li>不是完整 Linux 内核与 systemd：Husk 是用户态精简运行时，依赖服务靠 guest 脚本显式拉起。</li>
+            <li>tar getName / SIGSYS 规避依赖 <code>targetSdk=28</code> 与 <code>nativeLibraryDir/libld.so</code>；升级 targetSdk 或换 ROM 可能失效。</li>
+            <li>旧 <code>/api/exec</code> 同步 20s 超时（124）<strong>故意保留</strong>用于压测对照；长任务必须走后台任务或开启 PTY 新链路。</li>
+            <li>不能阻止 Android OOM / phantom-process-killer 杀后台进程，只能标记 <code>lost</code>；PTY 常驻有内存与 fd 泄漏风险。</li>
+            <li>agent 内存态：实验能力开关、PTY 表、编排记录、引用计数在重启后回到默认，不持久化恢复。</li>
+            <li>依赖拦截与 stateFlags 是基于进程 / fd / dpkg 输出的启发式识别，不覆盖所有异常形态；编排不会自动修网络。</li>
+            <li>每条命令新 shell（方案 B）：<code>cd</code>、export、函数、别名、后台作业不跨命令保持，需自行写进同一条命令。</li>
+            <li>无 GPU 加速、音频、壁纸、系统级 DING 通道；AI 密钥仅保存在本机，不提供云端同步。</li>
+            <li>真机大规模部署、长时压力、字体放大、WebView 模糊滤镜性能与图标遮罩尚未由使用者覆盖安装复核。</li>
+          </ul>
+        </section>
+
+        <section class="settings-sec glass warn-sec" id="sec-unknown">
+          <h2><i class="sec-dot red"></i>不确定问题（需真机验证，不宣称已解决）</h2>
+          <ul class="q-list">
+            <li><b>覆盖安装后的资源</b>：各厂商 adaptive icon 遮罩、字体缩放、WebView <code>backdrop-filter</code> 性能与 sticky 吸附表现。</li>
+            <li><b>Android 新版本后台限制</b>：phantom-process-killer、前台服务策略、切后台后 SSE / PTY 的真实存活时长。</li>
+            <li><b>ROM 差异</b>：nativeLibraryDir 路径、seccomp 策略、libld.so 加载行为在目标机型上是否一致。</li>
+            <li><b>外部 AI 接口</b>：<code>/models</code> 的鉴权、CORS、返回字段差异；手动模型 ID 兜底是否够用。</li>
+            <li><b>apt/dpkg 脏状态</b>：沙箱未人为制造真实 dpkg 半配置（避免破坏宿主包数据库），仅以 <code>dpkg --audit</code> + flag 组合覆盖标记与文案。</li>
+            <li><b>压测未完成</b>：真实大包安装、多 PTY 并发 fd 增长、断连恢复、取消恢复、资源耗尽边界这 6 轮压测仍待下一阶段执行。</li>
+            <li><b>依赖启发式误判</b>：特殊镜像、非标准 apt 源或自定义包管理器下，<code>dependency_blocked</code> 是否误拦。</li>
+          </ul>
+          <div class="settings-note">以上为「尚未确认」，不是「已经修好」。任何状态、退出码与停止结果都以本设备后端实际返回为准。</div>
+        </section>
+
+        <section class="settings-sec glass" id="sec-facts">
+          <h2><i class="sec-dot cyan"></i>版本与验证口径</h2>
+          <div class="facts">
+            <div><span>版本</span><b>1.0.22 · versionCode 23</b></div>
+            <div><span>签名</span><b>89a7507e…cd9da5（与 1.0.14+ 一致，可覆盖安装）</b></div>
+            <div><span>回归</span><b>1.0.15 主 19 + 补充 13；1.0.16 新能力 43；1.0.17 交互 58</b></div>
+            <div><span>本轮范围</span><b>仅前端 UI 与设置页；后端 agent / API / 执行逻辑零改动</b></div>
+          </div>
+          <div class="settings-note">本页为说明性内容，不发起任何网络请求、不读写执行状态；关闭后回到原界面。</div>
+        </section>
+      </div>
+    </div>
+
+    <!-- 多行脚本发送预览 -->
+    <div class="modal hidden" id="previewModal" role="dialog" aria-modal="true">
+      <div class="modal-card small">
+        <div class="modal-head"><strong>发送内容预览（多行脚本）</strong>
+          <button type="button" class="icon-btn" id="btnClosePreview" title="关闭">✕</button></div>
+        <div class="modal-body">
+          <p class="dim-text" style="margin-top:0">以下内容将按原始换行原样交给 bash 执行，不会把换行压成空格。请确认后再发送。</p>
+          <pre class="preview-code" id="previewCode"></pre>
+          <div class="action-row">
+            <button type="button" class="cfg-btn" id="btnCancelPreview">返回编辑</button>
+            <button type="button" class="cfg-btn primary" id="btnConfirmPreview">确认发送</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 危险命令二次确认 -->
+    <div class="modal hidden" id="dangerModal" role="dialog" aria-modal="true">
+      <div class="modal-card small">
+        <div class="modal-head"><strong>危险命令确认</strong>
+          <button type="button" class="icon-btn" id="btnCloseDanger" title="关闭">✕</button></div>
+        <div class="modal-body">
+          <p class="danger-msg" id="dangerMsg"></p>
+          <div class="action-row">
+            <button type="button" class="cfg-btn" id="btnCancelDanger">取消</button>
+            <button type="button" class="cfg-btn danger-solid" id="btnConfirmDanger">确认执行</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="toast" id="toast"></div>
+  </div>
+
+  <input id="sessionPhotoInput" type="file" accept="image/*" hidden />
+  <script src="js/husk-bridge.js"></script>
+  <script src="js/ai-client.js"></script>
+  <script src="js/app.js"></script>
+  <script src="js/capabilities.js"></script>
+  <script src="js/settings.js"></script>
+</body>
+</html>
