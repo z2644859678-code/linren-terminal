@@ -26,6 +26,8 @@ jobs:
           java-version: '17'
 
       - uses: android-actions/setup-android@v3
+        with:
+          packages: ''
 
       - name: Install Android SDK 34 and build-tools
         run: sdkmanager "platforms;android-34" "build-tools;35.0.0"
