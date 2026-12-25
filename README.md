@@ -1,4 +1,4 @@
-# LinRen Terminal
+# LinRen 终端
 
 一款**单 App、独立 APK** 的 Android 竖屏终端：内置精简版 Husk 0.0.49 运行时与 Ubuntu 24.04 (noble) arm64 基础 rootfs，在应用私有目录里跑起一个 Linux 环境，并提供中文 AI 前端与本地 agent。
 
