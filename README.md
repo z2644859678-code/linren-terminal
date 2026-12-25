@@ -21,9 +21,6 @@ cd linren-terminal
 gradle assembleRelease --no-daemon
 # 产物：app/build/outputs/apk/release/app-release.apk
 ```
-
-没有提供签名参数时，`assembleRelease` 会生成**未签名** APK，仅用于构建验证，不能直接安装或作为正式发布包。正式签名必须使用您自己保管的 keystore 和口令：
-
 ```bash
 export LINREN_KEYSTORE=/path/to/your.jks
 export LINREN_KEY_ALIAS=your-key-alias
@@ -31,8 +28,6 @@ read -rsp 'Keystore password: ' LINREN_STORE_PASS; printf '\n'; export LINREN_ST
 read -rsp 'Key password: ' LINREN_KEY_PASS; printf '\n'; export LINREN_KEY_PASS
 gradle assembleRelease --no-daemon
 ```
-
-GitHub Actions 也会在没有签名配置时生成一个**未签名验证 APK**。如需 CI 产出签名包，在仓库 Secrets 中分别配置 `LINREN_KEYSTORE_BASE64`、`LINREN_STORE_PASS`、`LINREN_KEY_PASS` 和 `LINREN_KEY_ALIAS`；密钥和口令不会写入仓库。仅将使用受控私有密钥签名且完成发布复核的 APK 作为正式发行版。
 
 ## 为什么钉死 targetSdk = 28
 
