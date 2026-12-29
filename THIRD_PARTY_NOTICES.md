@@ -84,7 +84,7 @@
 | Android Gradle Plugin | 9.5.3 | 构建 | Apache-2.0（Google） |
 | Kotlin / Kotlin Gradle plugin | 2.5.0 | 编译 Kotlin | Apache-2.0（JetBrains） |
 | Gradle | 9.9.4 | 构建系统 | Apache-2.0 |
-| Android SDK / build-tools | compileSdk 37 / 37.0.0 | 编译与打包 | Android SDK 许可条款 |
+| Android SDK / build-tools | compileSdk 37.2 / 37.0.0 | 编译与打包 | Android SDK 许可条款 |
 | JUnit / AndroidX Test | 4.13.2 / 1.7.0 | 单元测试 | Eclipse Public License 1.0 / Apache-2.0 |
 
 ### 5.1 设备内 APK 组装插件安装的组件（由用户/构建时在 guest 内按需下载，不再分发）

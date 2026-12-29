@@ -2,7 +2,7 @@
 
 ## Build and verify
 
-1. Use JDK 17, Gradle 9.9.4 (via `./gradlew`), Android SDK platform 37, and build-tools 37.0.0.
+1. Use JDK 17, Gradle 9.9.4 (via `./gradlew`), Android SDK platform 37.2, and build-tools 37.0.0.
 2. Run `./gradlew assembleRelease --no-daemon`.
 3. Without `LINREN_KEYSTORE`, confirm that the result is an unsigned verification APK. Do not publish it as an installable release.
 4. For a signed release, use a privately controlled keystore and provide `LINREN_KEYSTORE`, `LINREN_STORE_PASS`, `LINREN_KEY_PASS`, and `LINREN_KEY_ALIAS` through the local environment or GitHub Actions Secrets. Never put the keystore or passwords in Git.

@@ -77,7 +77,7 @@
 
 ## 快速开始（构建）
 
-要求：JDK 17、Android SDK 37（platform + build-tools 37.0.0）、arm64 设备（Android 8.0 / API 26 及以上）。
+要求：JDK 17、Android SDK 37.2（platform + build-tools 37.0.0）、arm64 设备（Android 8.0 / API 26 及以上）。
 
 ```bash
 git clone https://github.com/z2644859678-code/linren-terminal.git
