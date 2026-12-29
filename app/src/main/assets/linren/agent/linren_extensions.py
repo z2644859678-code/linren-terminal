@@ -120,7 +120,7 @@ LOCK_PATHS = [
     "/var/cache/apt/archives/lock",
 ]
 APT_PROC_RE = re.compile(r"(?:^|/)(?:apt|apt-get|dpkg|unattended-upgrade)(?:\s|$)", re.I)
-BENIGN_CLASSES = {"success", "no_match", "condition_false"}
+BENIGN_CLASSES = {"success", "no_match"}
 
 
 def _short_cmd(args, timeout=6):
@@ -132,8 +132,8 @@ def _short_cmd(args, timeout=6):
         return 124, "", str(e)
 
 
-def translate_exit_code(rc, command=None):
-    """退出码语义翻译：124 -> timeout_cancelled 等。"""
+def translate_exit_code(rc, command=None, stderr=None):
+    """退出码语义翻译：124 -> timeout_cancelled 等；不再按命令内容/前缀推断用途。"""
     if rc is None:
         return None
     try:
@@ -159,12 +159,7 @@ def translate_exit_code(rc, command=None):
     if rc > 128:
         return "signal_terminated"
     if rc == 1:
-        c = command or ""
-        if re.search(r"\b(?:grep|egrep|fgrep|rg)\b", c):
-            return "no_match"
-        if re.search(r"(?:^|\s)(?:test|\[|\[\[)\s", c):
-            return "condition_false"
-        return "command_failed"
+        return "no_match" if not (stderr or "").strip() else "command_failed"
     return "runtime_error"
 
 
@@ -211,7 +206,7 @@ def _fd_holders():
     return holders, scanned
 
 
-def inspect(exit_code=None, command=None):
+def inspect(exit_code=None, command=None, stderr=None):
     """只读自检：输出 stateFlags 标记，AI 直接读标记，不解析原始 shell 输出。"""
     flags = []
     details = {}
@@ -254,7 +249,7 @@ def inspect(exit_code=None, command=None):
         if rc_venv == 0:
             flags.append("venv_available")
 
-    err_class = translate_exit_code(exit_code, command)
+    err_class = translate_exit_code(exit_code, command, stderr)
     if err_class and err_class != "success":
         flags.append(err_class)
     details["exitCode"] = exit_code
@@ -336,10 +331,10 @@ def advise(state_flags, exit_code=None, command=None):
         text = "权限不足或不可执行（126），检查执行权限与运行用户"
     elif "no_match" in f:
         severity = "info"
-        text = "无匹配，退出码 1；属于诊断命令正常空输出，不应触发失败即停"
+        text = "无匹配，退出码 1；属于正常空结果，不视为失败"
     elif "condition_false" in f:
         severity = "info"
-        text = "条件为假，退出码 1；属于正常判定结果，不应触发失败即停"
+        text = "条件为假，退出码 1；属于正常判定结果，不视为失败"
     elif "signal_terminated" in f or "interrupted" in f:
         severity = "warn"
         text = "命令被信号中断，复核进程组是否已清理再继续"
@@ -681,13 +676,14 @@ class Orchestration:
                     pass
                 out, err = p.communicate()
             rc = 124
+        err_text = err.decode("utf-8", "replace") if isinstance(err, bytes) else str(err or "")
         return {
             "exitCode": rc,
             "stdout": out.decode("utf-8", "replace")[-65536:],
-            "stderr": err.decode("utf-8", "replace")[-65536:],
+            "stderr": err_text[-65536:],
             "durationMs": int((time.time() - started) * 1000),
             "timeout": timed_out,
-            "errorClass": "timeout_cancelled" if timed_out else translate_exit_code(rc, cmd),
+            "errorClass": "timeout_cancelled" if timed_out else translate_exit_code(rc, cmd, err_text),
         }
 
     def _pty_step(self, step, timeout):
@@ -707,7 +703,7 @@ class Orchestration:
         return {"exitCode": rec["exitCode"],
                 "stdout": s.view(tail=80)["logTail"][-65536:], "stderr": "",
                 "durationMs": int(((rec["finishedAt"] or time.time()) - rec["startedAt"]) * 1000),
-                "timeout": False, "errorClass": translate_exit_code(rec["exitCode"], step["shell"])}
+                "timeout": False, "errorClass": translate_exit_code(rec["exitCode"], step["shell"], "")}
 
     def _run(self):
         with self.lock:
@@ -734,7 +730,8 @@ class Orchestration:
             if step.get("type") == "inspect":
                 r = {"exitCode": 0, "stdout": "", "stderr": "", "durationMs": 0,
                      "timeout": False, "errorClass": "success"}
-            ins = inspect(exit_code=r["exitCode"], command=step.get("shell"))
+            ins = inspect(exit_code=r["exitCode"], command=step.get("shell"),
+                          stderr=r.get("stderr") or "")
             flags = list(ins["stateFlags"])
             if r["errorClass"] not in flags and r["errorClass"]:
                 flags.append(r["errorClass"])
@@ -870,9 +867,168 @@ def _disabled(handler):
     }), 503)
 
 
+_PROFILE_MODULE = None
+
+
+def _profile_module():
+    """动态加载同目录的 linren_profile.py；缺失时旧接口行为完全不变。"""
+    global _PROFILE_MODULE
+    if _PROFILE_MODULE is None:
+        import importlib.util
+        p = os.path.join(os.path.dirname(os.path.abspath(__file__)), "linren_profile.py")
+        if not os.path.isfile(p):
+            return None
+        spec = importlib.util.spec_from_file_location("linren_profile", p)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        _PROFILE_MODULE = mod
+    return _PROFILE_MODULE
+
+
+def _profile_dispatch(handler, method, path, qs, body=None):
+    if not (path == "/api/profile" or path.startswith("/api/profile/")):
+        return False
+    mod = _profile_module()
+    if mod is None:
+        _json(handler, {"ok": False, "error": "profile module missing"}, 503)
+        return True
+    return mod.dispatch(handler, method, path, qs, body)
+
+
+
+
+
+def _workspace_dispatch(handler, method, path, qs, body=None):
+    if not (path == "/api/workspace" or path.startswith("/api/workspace/") or path == "/api/ai-services" or path.startswith("/api/ai-services")):
+        return False
+    try:
+        import importlib.util, os
+        p = os.path.join(os.path.dirname(os.path.abspath(__file__)), "linren_workspace.py")
+        if not os.path.isfile(p):
+            return False
+        spec = importlib.util.spec_from_file_location("linren_workspace", p)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod.dispatch(handler, method, path, qs, body)
+    except Exception as e:
+        try:
+            _json(handler, {"ok": False, "error": "workspace: %s" % e}, 500)
+            return True
+        except Exception:
+            return False
+
+def _runtime_ops_dispatch(handler, method, path, qs, body=None):
+    if not (path == "/api/runtime" or path.startswith("/api/runtime/")):
+        return False
+    try:
+        import importlib.util, os
+        p = os.path.join(os.path.dirname(os.path.abspath(__file__)), "linren_runtime_ops.py")
+        if not os.path.isfile(p):
+            return False
+        spec = importlib.util.spec_from_file_location("linren_runtime_ops", p)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod.dispatch(handler, method, path, qs, body)
+    except Exception as e:
+        try:
+            _json(handler, {"ok": False, "error": "runtime ops: %s" % e}, 500)
+            return True
+        except Exception:
+            return False
+
+def _toolkits_dispatch(handler, method, path, qs, body=None):
+    """AI 工程工具包冷归档（/api/toolkits*）：超过 12 小时未使用自动打包成 zip 并备注工程名。"""
+    if not (path == "/api/toolkits" or path.startswith("/api/toolkits/")):
+        return False
+    try:
+        import importlib.util, os
+        p = os.path.join(os.path.dirname(os.path.abspath(__file__)), "linren_toolkits.py")
+        if not os.path.isfile(p):
+            return False
+        spec = importlib.util.spec_from_file_location("linren_toolkits", p)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod.dispatch(handler, method, path, qs, body)
+    except Exception as e:  # noqa: BLE001
+        try:
+            _json(handler, {"ok": False, "error": "toolkits: %s" % e}, 500)
+            return True
+        except Exception:
+            return False
+
+
+def _plugin_mgr_dispatch(handler, method, path, qs, body=None):
+    """插件管理系统（可选模块，缺失时静默跳过）。"""
+    if not (path == "/api/plugins" or path.startswith("/api/plugins/")):
+        return False
+    try:
+        import importlib.util, os
+        p = os.path.join(os.path.dirname(os.path.abspath(__file__)), "linren_plugin_manager.py")
+        if not os.path.isfile(p):
+            return False
+        spec = importlib.util.spec_from_file_location("linren_plugin_manager", p)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod.dispatch(handler, method, path, qs, body)
+    except Exception as e:
+        try:
+            _json(handler, {"ok": False, "error": "plugin manager: %s" % e}, 500)
+            return True
+        except Exception:
+            return False
+
+
+
+def _storage_dispatch(handler, method, path, qs, body=None):
+    """存储治理（/api/storage/*）：占用报表与可解释清理，供设置页与 AI 调用。"""
+    if not (path == "/api/storage" or path.startswith("/api/storage/")):
+        return False
+    try:
+        import importlib.util, os
+        p = os.path.join(os.path.dirname(os.path.abspath(__file__)), "linren_storage.py")
+        if not os.path.isfile(p):
+            _json(handler, {"ok": False, "error": "storage module missing"}, 503)
+            return True
+        spec = importlib.util.spec_from_file_location("linren_storage", p)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        if not handler._authorized(body if isinstance(body, dict) else None):
+            _json(handler, {"ok": False, "error": "unauthorized"}, 401)
+            return True
+        if path == "/api/storage/report" and method == "GET":
+            _json(handler, mod.report())
+            return True
+        if path == "/api/storage/cleanup" and method == "POST":
+            b = body if isinstance(body, dict) else {}
+            _json(handler, mod.cleanup(dry_run=bool(b.get("dryRun")), aggressive=bool(b.get("aggressive"))))
+            return True
+        _json(handler, {"ok": False, "error": "unknown storage path"}, 404)
+        return True
+    except Exception as e:  # noqa: BLE001
+        try:
+            _json(handler, {"ok": False, "error": "storage: %s" % e}, 500)
+            return True
+        except Exception:
+            return False
+
+
 def dispatch(handler, method, path, qs, body=None):
     """返回 True 表示该请求已由新增模块处理；False 表示交回原有分发逻辑。"""
     body = body if isinstance(body, dict) else {}
+    if _profile_dispatch(handler, method, path, qs, body):
+        return True
+    if _plugin_mgr_dispatch(handler, method, path, qs, body):
+        return True
+    if _runtime_ops_dispatch(handler, method, path, qs, body):
+        return True
+    if _toolkits_dispatch(handler, method, path, qs, body):
+        return True
+    if _storage_dispatch(handler, method, path, qs, body):
+        return True
+    if _workspace_dispatch(handler, method, path, qs, body):
+        return True
+    # R15：/v1/chat/completions 的上下文统一交给 linren-agent.py → ContextBuilder；
+    # 旧「进场画像整段注入第一条 system」已删除，不再在扩展层拦截拼装。
     if path == "/api/capabilities":
         if method == "GET":
             _json(handler, capabilities_payload())
@@ -908,7 +1064,8 @@ def dispatch(handler, method, path, qs, body=None):
     if path == "/api/state/inspect":
         ec = (qs.get("exitCode") or [None])[0]
         cmd = (qs.get("command") or [None])[0]
-        _json(handler, inspect(exit_code=ec, command=cmd))
+        err = (qs.get("stderr") or [None])[0]
+        _json(handler, inspect(exit_code=ec, command=cmd, stderr=err))
         return True
 
     parts = [p for p in path.split("/") if p]
@@ -1071,6 +1228,12 @@ def register_session(sid):
         }
         for k in SHARED_REFS:
             SHARED_REFS[k] += 1
+        mod = _profile_module()
+        if mod:
+            try:
+                mod.ensure_entry_context(sid)
+            except Exception:  # noqa: BLE001
+                pass
         return _session_view(sid, SESSIONS[sid]), None
 
 
@@ -1213,7 +1376,21 @@ def dispatch_session_stop(handler, method, path, qs, body):
                             "sharedRefs": dict(SHARED_REFS)}, 201)
         return True
     if len(parts) == 4 and parts[1] == "sessions" and parts[3] == "delete" and method == "POST":
-        _json(handler, delete_session(parts[2]))
+        res = delete_session(parts[2])
+        # 同步清理该会话的工作区分区（文件/历史/预览/记忆/删除日志/任务快照）
+        try:
+            import importlib.util, os
+            wp = os.path.join(os.path.dirname(os.path.abspath(__file__)), "linren_workspace.py")
+            if os.path.isfile(wp):
+                spec = importlib.util.spec_from_file_location("linren_workspace_purge", wp)
+                wmod = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(wmod)
+                purged = wmod.purge_session(str(parts[2] or ""))
+                res["workspacePurged"] = bool(purged.get("ok"))
+                res["freedBytes"] = int(purged.get("freedBytes") or 0)
+        except Exception as exc:  # noqa: BLE001
+            res["workspacePurgeError"] = str(exc)[:160]
+        _json(handler, res)
         return True
     if path == "/api/stop/status" and method == "GET":
         _json(handler, stop_status((qs.get("taskId") or [None])[0]))

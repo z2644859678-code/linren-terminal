@@ -1,0 +1,42 @@
+{
+  "id": "mixed-user",
+  "role": "user",
+  "content": [
+    {
+      "type": "text",
+      "text": "Review these files"
+    },
+    {
+      "type": "image",
+      "source": {
+        "type": "url",
+        "value": "https://example.com/image.png",
+        "mimeType": "image/png"
+      }
+    },
+    {
+      "type": "document",
+      "source": {
+        "type": "data",
+        "value": "c2FtcGxl",
+        "mimeType": "application/pdf"
+      }
+    },
+    {
+      "type": "audio",
+      "source": {
+        "type": "url",
+        "value": "https://example.com/audio.ogg",
+        "mimeType": "audio/ogg"
+      }
+    },
+    {
+      "type": "video",
+      "source": {
+        "type": "url",
+        "value": "https://example.com/video.mp4",
+        "mimeType": "video/mp4"
+      }
+    }
+  ]
+}

@@ -1,0 +1,4 @@
+<resources>
+    <string name="ai_work_open">Open work (%1$d)</string>
+    <string name="ai_work_finished">Finished (%1$d)</string>
+</resources>

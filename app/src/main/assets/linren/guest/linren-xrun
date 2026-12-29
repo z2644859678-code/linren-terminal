@@ -1,0 +1,100 @@
+#!/bin/bash
+# linren-xrun - 在 ARM64 的 LinRen guest 里用 qemu-x86_64 运行 x86_64 二进制。
+#
+# 用法：
+#   linren-xrun /path/to/x86_64-binary [参数...]
+#
+# 行为：
+#   1) 把目标二进制与同目录/邻近 lib 目录里的 .so 复制到
+#      $LINREN_SCRATCH/xrun/{bin,lib}（默认退回 $TMPDIR 或 /tmp）
+#   2) 切到 xrun/bin，以相对路径 LD_LIBRARY_PATH=../lib qemu-x86_64 ./binary 启动
+#   3) 参数里的绝对路径（以及原工作目录下存在的相对路径）改写为相对 xrun/bin 的路径，
+#      保证被 qemu 拉起的进程仍能找到原位置的文件
+#   4) 退出码原样透传；未安装 qemu-x86_64 时给出明确提示并返回 127
+set -euo pipefail
+
+usage() {
+    echo "用法: linren-xrun <x86_64 可执行文件> [参数...]" >&2
+    echo "依赖: apt-get install -y qemu-user（提供 qemu-x86_64）" >&2
+}
+
+if [ "$#" -lt 1 ]; then usage; exit 2; fi
+if [ "$1" = "-h" ] || [ "$1" = "--help" ]; then usage; exit 0; fi
+if [ "$1" = "--" ]; then shift; fi
+if [ "$#" -lt 1 ]; then usage; exit 2; fi
+
+ORIG_PWD=$(pwd)
+SRC=$1
+shift
+[ -f "$SRC" ] || { echo "linren-xrun: 找不到二进制: $SRC" >&2; exit 2; }
+case "$SRC" in
+    /*) SRC_ABS=$SRC ;;
+    *)  SRC_ABS=$ORIG_PWD/$SRC ;;
+esac
+SRC_DIR=$(dirname -- "$SRC_ABS")
+NAME=$(basename -- "$SRC_ABS")
+
+SCRATCH=${LINREN_SCRATCH:-${TMPDIR:-/tmp}}
+BASE=${SCRATCH%/}/xrun
+BIN_DIR=$BASE/bin
+LIB_DIR=$BASE/lib
+mkdir -p "$BIN_DIR" "$LIB_DIR"
+
+cp -f "$SRC_ABS" "$BIN_DIR/$NAME"
+chmod +x "$BIN_DIR/$NAME" 2>/dev/null || true
+
+# 收集同目录及其常见 lib 子目录里的共享库（跳过目录与缺失项）。
+copy_so_dir() {
+    local d=$1 f n
+    [ -d "$d" ] || return 0
+    for f in "$d"/*.so "$d"/*.so.*; do
+        [ -f "$f" ] || continue
+        n=$(basename -- "$f")
+        cp -f "$f" "$LIB_DIR/$n" 2>/dev/null || true
+    done
+}
+copy_so_dir "$SRC_DIR"
+copy_so_dir "$SRC_DIR/lib"
+copy_so_dir "$SRC_DIR/../lib"
+copy_so_dir "$SRC_DIR/../lib64"
+
+QEMU=$(command -v qemu-x86_64 2>/dev/null || true)
+if [ -z "$QEMU" ]; then
+    echo "linren-xrun: 未找到 qemu-x86_64，请先执行: apt-get update && apt-get install -y qemu-user" >&2
+    exit 127
+fi
+
+# 参数路径改写：绝对路径 / --opt=/abs / 原目录下存在的相对文件 -> 相对 xrun/bin
+rewrite_arg() {
+    local a=$1 k v r
+    case "$a" in
+        -*=/*)
+            k=${a%%=*}
+            v=${a#*=}
+            r=$(realpath -m --relative-to="$BIN_DIR" -- "$v" 2>/dev/null || printf '%s' "$v")
+            printf '%s=%s' "$k" "$r"
+            ;;
+        /*)
+            realpath -m --relative-to="$BIN_DIR" -- "$a" 2>/dev/null || printf '%s' "$a"
+            ;;
+        -*)
+            printf '%s' "$a"
+            ;;
+        *)
+            if [ -e "$ORIG_PWD/$a" ]; then
+                realpath -m --relative-to="$BIN_DIR" -- "$ORIG_PWD/$a" 2>/dev/null || printf '%s' "$a"
+            else
+                printf '%s' "$a"
+            fi
+            ;;
+    esac
+}
+
+args=()
+for arg in "$@"; do
+    args+=("$(rewrite_arg "$arg")")
+done
+
+cd "$BIN_DIR"
+export LD_LIBRARY_PATH="../lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+exec "$QEMU" "./$NAME" "${args[@]}"

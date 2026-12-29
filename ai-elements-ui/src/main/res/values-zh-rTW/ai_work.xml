@@ -1,0 +1,4 @@
+<resources>
+    <string name="ai_work_open">待處理和進行中 (%1$d)</string>
+    <string name="ai_work_finished">已結束 (%1$d)</string>
+</resources>

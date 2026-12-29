@@ -1,73 +1,107 @@
 # 第三方组件与许可清单（THIRD_PARTY_NOTICES）
 
 本文件是仓库的逐组件归属清单，配合根目录 `LICENSE`、`NOTICE` 与 `LICENSES/` 目录使用。
-判定原则：**只列本仓库实际分发的内容**；仅用于调研、构建或运行时由用户自行安装的组件单独在文末列明，不计入分发义务。
+判定原则：**只列本仓库实际分发或依赖的内容**；仅用于说明、构建（不随 APK 分发）的工具在文末列明。
 
 ## 1. 自有代码（`LICENSE` 适用）
 
-除下表另有说明者外，本仓库中的原创代码采用 **Apache-2.0**：`Copyright 2026 linren`。
+除下表另有说明者外，本仓库中的原创代码采用 **Apache-2.0**：`Copyright 2026 linren & WorkBuddy`（由 linren 与 WorkBuddy 共同创作）。
 
 | 路径 | 内容 |
 |---|---|
-| `app/src/main/java/com/linren/terminal/*.kt` | Android 宿主（MainActivity、BootstrapService、LinuxAssets、BootReceiver） |
-| `app/src/main/assets/linren/web/**` | 中文 AI 前端：HTML / CSS / 原生 JS（无第三方 JS/CSS 库、无 CDN 依赖） |
-| `app/src/main/assets/linren/agent/**` | `linren-agent.py`、`linren_extensions.py`（仅用 Python 标准库） |
-| `app/src/main/assets/linren/guest/**` | `first-boot.sh`、`bootstrap-agent.sh`、`start-agent.sh`、`selfcheck.sh` |
-| `app/src/main/res/**` | 布局、主题、字符串、图标资源 |
-| `.github/workflows/**` | CI 构建流程 |
+| `app/src/main/java/com/linren/terminal/*.kt` | Android 宿主（Compose 主屏、设置、工作区、预览、服务、资产同步） |
+| `app/src/main/assets/linren/agent/**` | 本地 agent（Python 标准库），含内置插件 `linren_apk_builder` |
+| `app/src/main/assets/linren/guest/**` | 首次启动、引导与自检脚本 |
+| `app/src/main/res/**` | 主题、字符串、图标资源 |
+| `tests/**`、`tools/**`、`.github/workflows/**` | 回归测试、构建辅助与 CI |
 
-> 前端 `ai-client.js` 中出现的 `api.deepseek.com` / `api.openai.com` / `api.siliconflow.cn` 是**用户可配置的 API 地址默认值**，不是引用其代码，也不构成商标授权。
+> 界面中的 `api.deepseek.com` / `api.openai.com` / `api.siliconflow.cn` 等是**用户可配置的 API 地址默认值**，不是引用其代码，也不构成商标授权。
 
 ## 2. 随 APK 分发的第三方二进制
 
-| 组件 | 版本 / 标识 | 原作者与来源 | 许可证 | 本仓库位置 | 是否修改 |
+| 组件 | 版本 / 标识 | 作者与来源 | 许可证 | 仓库位置 | 是否修改 |
 |---|---|---|---|---|---|
-| Husk runtime（shell-only, arm64） | `0.0.49`，`commit=eb7fb73f0d27`，`built=2026-12-22T15:20:51Z` | 戏山 (xishanp)，https://github.com/xishanp/Husk | Apache-2.0 | `app/src/main/assets/husk/arm64-v8a/`（`husk-init`、`husk-su`、`husk-ldconfig`、`husk-logd`、`husk-usermgr`、`husk-session.sh`、`husk-session-init.sh`、`install-husk.sh`、`VERSION`、`RUNTIME-IDENTITY`） | **未修改**（上游 Release 资产） |
-| glibc 动态加载器相关 `libc.so.6` | `libc_sha256=a09bae8aee81834d74c229ce8419b3ebac0b62094661730179cc13ea6c2fbf00`（见 `RUNTIME-IDENTITY`） | GNU C Library / Ubuntu 24.04 `libc6` (arm64) | **LGPL-2.1-or-later**（上游 NOTICE 第 2 项） | 同上目录 | **未修改** |
-| Ubuntu 24.04 (noble) base rootfs | `ubuntu-base-arm64.tar.gz`，sha256 `015904ec9c46020dbff4d063cb48259b8b9c35228fa93d279057de6a4a81e958`；含 91 个 dpkg 包 | Canonical Ltd. / Ubuntu 归档与各 deb 包上游 | 逐包混合许可（GPL / LGPL / MIT / BSD / Apache 等） | 同上目录 | **未修改** |
+| Husk runtime（shell-only, arm64） | `0.0.49`，`commit=eb7fb73f0d27` | 戏山 (xishanp)，https://github.com/xishanp/Husk | Apache-2.0 | `app/src/main/assets/husk/arm64-v8a/`（`husk-*`、`install-husk.sh`、`VERSION`、`RUNTIME-IDENTITY` 等） | **未修改**（上游 Release 资产） |
+| glibc 动态加载器相关 `libc.so.6` | sha256 `a09bae8a…c2fbf00`（见 `RUNTIME-IDENTITY`） | GNU C Library / Ubuntu 24.04 `libc6` (arm64) | LGPL-2.1-or-later | 同上目录 | **未修改** |
+| Ubuntu 24.04 (noble) base rootfs | `ubuntu-base-arm64.tar.gz`，sha256 `015904ec…1e958`，含 91 个 dpkg 包 | Canonical Ltd. / Ubuntu 归档与各 deb 上游 | 逐包混合许可（GPL / LGPL / MIT / BSD / Apache 等） | 同上目录 | **未修改** |
+| PRoot（1.0.43 及更早版本分发；1.1.0 起已移除） | Termux PRoot 构建（`libproot.so`、`libproot-loader.so`、`libproot-loader32.so`） | Termux PRoot 项目；arm64 commit `d4d2a19081c3c07f75250e4ce2980b9fa2f5720f`，x86_64 commit `c0b2d098469a64a88c0a7e240b1a1dc252988cdb` | GPL-2.0 | `harness/harness-sandbox-proot/src/main/jniLibs/` → APK `lib/arm64-v8a/` | 未修改源码（构建为库） |
+| talloc（1.0.43 及更早版本分发；1.1.0 起已移除） | `2.4.3`（静态链接进 `libproot.so`） | Termux `libtalloc-static`，上游 https://www.samba.org/ftp/talloc/ | LGPL-3.0 | 同上 | 未修改 |
 
-### 2.1 Husk（Apache-2.0）已履行的义务
+### 2.1 Husk（Apache-2.0）义务履行
 
-- 许可证全文：`LICENSE`（标准 Apache-2.0 全文，与上游 `LICENSE` 逐字节一致）及 `LICENSES/Husk-Apache-2.0.txt`。
-- NOTICE 归属声明：`NOTICE` 内含上游 NOTICE 逐字副本，`LICENSES/Husk-NOTICE.txt` 为逐字节相同副本。
-- **修改文件标注（§4b）**：本项目**未修改**任何上游 Husk 文件，因此无需「已修改」标注；`install-husk.sh` 等文件保持上游原样，新增脚本均属本项目的独立新作，列于第 1 节。
-- 版权、专利、商标与归属声明（§4c/§4d）：由 `NOTICE` 完整承担。
-- 对应源码获取方式：上游仓库 + `commit=eb7fb73f0d27`；本仓库不提供 Husk 源码副本，因为本仓库只再分发其 Release 二进制。
+- 许可证全文：`LICENSE`（标准 Apache-2.0）与 `LICENSES/Husk-Apache-2.0.txt`。
+- 上游 NOTICE 逐字副本：根目录 `NOTICE` 内嵌，另有 `LICENSES/Husk-NOTICE.txt`。
+- **未修改上游文件**，因此无需 §4(b) 修改标注；新增脚本为项目原创，列于第 1 节。
+- 对应源码：上游仓库 `commit=eb7fb73f0d27`（本仓库只再分发 Release 二进制）。
 
-### 2.2 Ubuntu base rootfs 已履行的义务
+### 2.2 Ubuntu base rootfs 义务履行
 
-- 逐包 `/usr/share/doc/<pkg>/copyright` 原文：88 个，位于 `LICENSES/ubuntu-base-24.04/copyright/<pkg>.copyright`（从该 tar 包内直接提取，未编辑）。
-- 包名/版本清单：`LICENSES/ubuntu-base-24.04/packages.tsv`（91 个包；3 个包在 base 镜像中无独立 copyright 文件时以 `NOT-IN-BASE-IMAGE` 标注）。
-- 对应源码获取方式：`https://archive.ubuntu.com/ubuntu/` 与 `https://launchpad.net/ubuntu/+source/<package>`，可按 `packages.tsv` 的版本号取到精确源码包；GPL/LGPL 全文见 `LICENSES/GPL-2.0.txt`、`LICENSES/LGPL-2.1.txt`。
-- 逐包许可文本随 APK 分发的落地方式：在应用「设置 → 关于 / 开源许可」或随 Release 附带的合规包中指向本仓库上述目录；APK 本体不重复内嵌 1 MB 版权文本。
+- 逐包 `/usr/share/doc/<pkg>/copyright` 原文 88 份：`LICENSES/ubuntu-base-24.04/copyright/`。
+- 包名/版本清单（91 包）：`LICENSES/ubuntu-base-24.04/packages.tsv`。
+- 对应源码：`https://archive.ubuntu.com/ubuntu/` 与 `https://launchpad.net/ubuntu/+source/<package>`，按清单版本号精确获取；GPL/LGPL 全文见 `LICENSES/GPL-2.0.txt`、`LICENSES/LGPL-2.1.txt`、`LICENSES/LGPL-3.0.txt`。
 
-### 2.3 明确**未**分发的上游组件（避免误列义务）
+### 2.3 PRoot（GPL-2.0）与 talloc（LGPL-3.0）义务履行（历史版本）
 
-`RUNTIME-IDENTITY` 中 `panvk_driver_sha256=missing`、`pipewire_plugin_sha256=missing`、`icd_sha256=missing`，且 `variant=shell-only`，因此上游 NOTICE 第 5、6 项的 PanVK / Mesa / SPIRV-Tools / Wayland 驱动快照，以及第 1 项的 Rust crate、第 7 项的 GPU probe 工具，**均未随本仓库或 APK 分发**。它们在 `NOTICE` 中出现，仅因 Apache-2.0 §4(d) 要求逐字复制上游 NOTICE。
+- 归属与构建说明：`LICENSES/PRoot-NOTICE.txt`（`harness-sandbox-proot` 自带 NOTICE 的逐字副本）。
+- 许可证全文：`LICENSES/GPL-2.0.txt`（PRoot）、`LICENSES/LGPL-3.0.txt`（talloc）、`LICENSES/LGPL-2.1.txt`（引用的 LGPL 文本）。
+- **对应源码获取**：上述两个 Termux PRoot commit 的完整源码可从 `https://github.com/termux/proot` 获取；talloc 源码见 `https://www.samba.org/ftp/talloc/`。自二进制分发之日起三年内可依书面请求提供对应源码副本。
+- PRoot 以独立进程运行，APK 中只有其编译后的 `.so`；本项目的 Kotlin / Python 代码不与其链接。
 
-## 3. 构建期工具（不随 APK 分发）
+### 2.4 未随本仓库/APK 分发的上游组件
+
+`RUNTIME-IDENTITY` 中 `panvk_driver_sha256=missing`、`pipewire_plugin_sha256=missing`、`icd_sha256=missing`，且 `variant=shell-only`：Husk 上游 NOTICE 提到的 PanVK / Mesa / SPIR-V / Wayland 驱动快照与 GPU probe 工具均**未分发**。`NOTICE` 中出现它们仅因 Apache-2.0 §4(d) 要求逐字复制上游 NOTICE。
+
+## 3. 源码内置的第三方库
+
+| 组件 | 模块 | 作者 / 上游 | 许可证 | 说明 |
+|---|---|---|---|---|
+| ai-elements-kotlin | `ai-elements-chat`、`ai-elements-core`、`ai-elements-ui`（`ai-elements-genui` 自 1.1.0 起移除） | ai-elements-kotlin 项目（裁剪版） | Apache-2.0 | Compose 对话组件与渲染器；随 App 打包 |
+| harness 工具运行时（1.0.43 及更早版本；1.1.0 起已移除） | `harness/harness-*`（14 个模块） | harness 项目（裁剪版） | Apache-2.0（`harness-sandbox-proot` 另含 GPL-2.0 PRoot，见 §2.3） | 文件、终端、记忆、规划、调度、浏览器、沙箱等工具运行时 |
+
+以上源码已随本仓库提供，许可证原文见根目录 `LICENSE` 与 `NOTICE`。
+
+## 4. 运行期 Maven 依赖（编译进 APK 的 dex）
+
+| 组件 | 版本 | 许可证 |
+|---|---|---|
+| Kotlin 标准库 / 协程 / 序列化（JetBrains） | 2.5.0 / 1.11.0 / 1.13.0 | Apache-2.0 |
+| AndroidX Compose UI / Foundation / Material3 / Activity / Work / DocumentFile / Browser / Webkit | 见 `gradle/libs.versions.toml` | Apache-2.0 |
+| OkHttp（Square） | 5.5.1 | Apache-2.0 |
+| Jsoup | 1.24.1 | MIT |
+| Apache Commons Compress | 1.28.0 | Apache-2.0 |
+| AG-UI Kotlin SDK（kotlin-core） | 0.5.0 | MIT |
+| kotlin-json-patch | 1.0.0 | Apache-2.0 |
+| multiplatform-markdown-renderer-m3（mikepenz） | 0.46.0 | Apache-2.0 |
+| highlights（snipme） | 1.2.0 | Apache-2.0 |
+| SnakeYAML | 2.7 | Apache-2.0 |
+
+传递依赖（androidx.annotation、lifecycle、collection、core-ktx 等）同属 Apache-2.0，版本由 Gradle 依赖解析确定。
+
+## 5. 构建期工具（不随 APK 分发）
 
 | 组件 | 版本 | 用途 | 许可证 |
 |---|---|---|---|
-| Android Gradle Plugin | 8.6.1 | 构建 Android 应用 | Apache-2.0（Google） |
-| Kotlin Android plugin | 1.9.24 | 编译 Kotlin | Apache-2.0（JetBrains） |
-| Gradle | 8.7 | 构建系统 | Apache-2.0 |
-| Android SDK / build-tools | 34 / 35.0.0 | 编译与打包 | Android SDK 许可条款 |
+| Android Gradle Plugin | 9.5.3 | 构建 | Apache-2.0（Google） |
+| Kotlin / Kotlin Gradle plugin | 2.5.0 | 编译 Kotlin | Apache-2.0（JetBrains） |
+| Gradle | 9.9.4 | 构建系统 | Apache-2.0 |
+| Android SDK / build-tools | compileSdk 37 / 37.0.0 | 编译与打包 | Android SDK 许可条款 |
+| JUnit / AndroidX Test | 4.13.2 / 1.7.0 | 单元测试 | Eclipse Public License 1.0 / Apache-2.0 |
 
-`app/build.gradle.kts` **没有 `dependencies` 块**：项目不使用 AndroidX 或其它 Maven 依赖，也不含 JNI `.so`；Kotlin 代码只调用 Android 平台 API（WebView 等）。故无额外运行期依赖许可义务。
+### 5.1 设备内 APK 组装插件安装的组件（由用户/构建时在 guest 内按需下载，不再分发）
 
-## 4. 未在本仓库分发的组件（调研或用户自行安装）
+`linren_apk_builder` 在首次构建时通过 guest 的 apt 安装 `openjdk-17-jre-headless`、`aapt`、`android-sdk-platform-23`、`zipalign`、`apksigner`，并从 Maven Central / Google Maven 下载 `ecj`、`r8`（d8）、`apksig`。这些文件位于用户设备的 `~/.linren/toolchain`，**未随本 APK 分发**：ecj（EPL-2.0）、r8/apksig（BSD-3-Clause / Apache-2.0）、OpenJDK（GPL-2.0 with Classpath Exception）、Android SDK 组件（Android SDK 许可条款）。
+
+## 6. 图标与商标
+
+- **图标**：`app/src/main/res/mipmap-*/ic_launcher*.png` 由仓库所有者用本地部署、NPU 上运行的 QteaMix 动漫 Q 版生成模型生成后裁切/缩放；生成过程未复制第三方图片，模型权重不随仓库/APK 分发。图标按本项目 Apache-2.0 提供，不对可能形似的第三方角色或商标元素主张权利。
+- **商标**："Android"（Google LLC）、"Ubuntu"（Canonical Ltd.）、"DeepSeek"、"OpenAI"、"SiliconFlow" 等为各自权利人商标；本项目与上述上游及服务商无隶属、背书或赞助关系。
+
+## 7. 用户自行安装的组件（本仓库不分发）
 
 | 组件 | 许可证 | 关系 |
 |---|---|---|
-| LinuxHub、Termux App、proot、proot-distro、Linux Deploy | GPL-3.0 / GPL-2.0 | 仅前期兼容性与许可证调研（`01-开源项目调查报告.md`），**未复制任何代码或二进制** |
-| SillyTavern | AGPL-3.0 | 目标能力之一，由用户在 guest 内自行 `git clone` / 安装，本仓库不分发 |
-| Google ADK (Python)、Node.js / npm、Python 3.12 及 apt 包 | Apache-2.0 / MIT / PSF 等 | 由用户在 guest 内按需 `apt` / `pip` / `npm` 安装，本仓库不分发 |
+| SillyTavern | AGPL-3.0 | 由用户在 guest 内自行安装 |
+| Google ADK、Node.js/npm、Python 3.12 及 apt/pip 包 | Apache-2.0 / MIT / PSF 等 | 由用户在 guest 内按需安装 |
+| 任意 OpenAI 兼容模型服务 | 服务条款 | 用户自行配置 API Key 与 Base URL |
 
-> 若将来把上述组件的**修改版**打包进 APK，会触发 GPL/AGPL 的对应源码与同许可证授权义务，需重新评估。
-
-## 5. 归属事项的结论与剩余决策
-
-1. **图标（已确认，无第三方版权义务）**：`app/src/main/res/mipmap-*/ic_launcher*.png` 由仓库所有者用**本地部署、NPU 上运行的 QteaMix 动漫 Q 版生成模型**生成后，裁切/缩放为 Android 自适应图标。生成参数由生成器记录：步数 20、CFG 7.0、种子 2280274804、尺寸 2048×2048。生成过程**未复制任何第三方图片文件**，模型权重也不随本仓库或 APK 分发，因此不产生上游图片或模型权重的再分发义务。图标随本项目原创作品按 `LICENSE`（Apache-2.0）提供；不就可能形似的第三方角色或商标元素主张独占权利，也不授权这些元素。详见 `NOTICE` 的 "Application icon" 段。
-2. **版权人名称（已确认）**：`Copyright 2026 linren`，用于 `NOTICE` 及本文件。
-3. **签名凭据**：本仓库不包含 release keystore、签名口令或默认签名密钥。未配置私有密钥时构建未签名验证包；CI 正式签名需通过 GitHub Actions Secrets 注入 keystore 和全部口令/别名，见 `docs/RELEASING.md`。
+> 若将上述 GPL/AGPL 组件的**修改版**打包进 APK，会触发对应源码与同许可证授权义务，需重新评估。

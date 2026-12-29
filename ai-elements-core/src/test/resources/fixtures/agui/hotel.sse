@@ -1,0 +1,172 @@
+data: {"type":"RUN_STARTED","timestamp":1796395544311,"threadId":"t","runId":"r1","protocolVersion":"1.0"}
+
+data: {"type":"TEXT_MESSAGE_START","timestamp":1796395544437,"messageId":"b3873165-9e72-41f7-8072-181bb144c6d6","role":"assistant"}
+
+data: {"type":"TEXT_MESSAGE_END","timestamp":1796395544437,"messageId":"b3873165-9e72-41f7-8072-181bb144c6d6"}
+
+data: {"type":"TOOL_CALL_START","timestamp":1796395544437,"toolCallId":"pyd_ai_bd6d8389a8f9420ebdb6de4de24e750d","toolCallName":"show_booking_form","parentMessageId":"b3873165-9e72-41f7-8072-181bb144c6d6"}
+
+data: {"type":"TOOL_CALL_ARGS","timestamp":1796395544437,"toolCallId":"pyd_ai_bd6d8389a8f9420ebdb6de4de24e750d","delta":"{\"city\":\"Kyoto\"}"}
+
+data: {"type":"TOOL_CALL_END","timestamp":1796395544438,"toolCallId":"pyd_ai_bd6d8389a8f9420ebdb6de4de24e750d"}
+
+data: {"type":"ACTIVITY_SNAPSHOT","timestamp":1796395544446,"messageId":"a2ui-surface-booking-kyoto","activityType":"a2ui-surface","content":{"a2ui_operations":[{"version":"1.0","createSurface":{"surfaceId":"booking-kyoto","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json","sendDataModel":true}},{"version":"1.0","updateComponents":{"surfaceId":"booking-kyoto","components":[{"id":"root","component":"Card","child":"form"},{"id":"form","component":"Column","children":["title","subtitle","guest","date","room","actions"]},{"id":"title","component":"Text","text":{"call":"formatString","args":{"value":"## Stay in ${/city}"}}},{"id":"subtitle","component":"Text","text":"Hotel Lumen · from $180 / night","variant":"caption"},{"id":"guest","component":"TextField","label":"Guest name","value":{"path":"/booking/guest"},"checks":[{"condition":{"call":"required","args":{"value":{"path":"/booking/guest"}}},"message":"Enter the guest's name"}]},{"id":"date","component":"DateTimeInput","label":"Check-in","value":{"path":"/booking/date"},"enableDate":true},{"id":"room","component":"ChoicePicker","label":"Room","variant":"mutuallyExclusive","displayStyle":"chips","options":[{"label":"Standard","value":"standard"},{"label":"Deluxe","value":"deluxe"},{"label":"Suite","value":"suite"}],"value":{"path":"/booking/room"}},{"id":"actions","component":"Row","children":["book"],"justify":"end"},{"id":"book_label","component":"Text","text":"Book"},{"id":"book","component":"Button","child":"book_label","variant":"primary","checks":[{"condition":{"call":"required","args":{"value":{"path":"/booking/guest"}}},"message":"Enter the guest's name"}],"action":{"event":{"name":"book_hotel","userMessage":{"call":"formatString","args":{"value":"Book Hotel Lumen for ${/booking/guest}"}},"context":{"city":{"path":"/city"},"guest":{"path":"/booking/guest"},"date":{"path":"/booking/date"},"room":{"path":"/booking/room"}}}}}]}},{"version":"1.0","updateDataModel":{"surfaceId":"booking-kyoto","value":{"city":"Kyoto","booking":{"guest":"","date":"2026-10-01","room":["deluxe"]}}}}]},"replace":true}
+
+data: {"type":"TOOL_CALL_RESULT","timestamp":1796395544446,"messageId":"a1e3343d-e77d-4dce-9d76-0fc2003caae6","toolCallId":"pyd_ai_bd6d8389a8f9420ebdb6de4de24e750d","content":"Showed the booking form for Kyoto (surface booking-kyoto); wait for the user to submit it.","role":"tool"}
+
+data: {"type":"TEXT_MESSAGE_START","timestamp":1796395544487,"messageId":"49a9f512-ed85-4ec6-9be1-227b08e20fed","role":"assistant"}
+
+data: {"type":"TEXT_MESSAGE_CONTENT","timestamp":1796395544488,"messageId":"49a9f512-ed85-4ec6-9be1-227b08e20fed","delta":"## Agent run"}
+
+data: {"type":"TEXT_MESSAGE_CONTENT","timestamp":1796395544513,"messageId":"49a9f512-ed85-4ec6-9be1-227b08e20fed","delta":" complete\n\nT"}
+
+data: {"type":"TEXT_MESSAGE_CONTENT","timestamp":1796395544537,"messageId":"49a9f512-ed85-4ec6-9be1-227b08e20fed","delta":"he request w"}
+
+data: {"type":"TEXT_MESSAGE_CONTENT","timestamp":1796395544560,"messageId":"49a9f512-ed85-4ec6-9be1-227b08e20fed","delta":"ent **app → "}
+
+data: {"type":"TEXT_MESSAGE_CONTENT","timestamp":1796395544583,"messageId":"49a9f512-ed85-4ec6-9be1-227b08e20fed","delta":"agent server"}
+
+data: {"type":"TEXT_MESSAGE_CONTENT","timestamp":1796395544607,"messageId":"49a9f512-ed85-4ec6-9be1-227b08e20fed","delta":" → PydanticA"}
+
+data: {"type":"TEXT_MESSAGE_CONTENT","timestamp":1796395544630,"messageId":"49a9f512-ed85-4ec6-9be1-227b08e20fed","delta":"I agent → to"}
+
+data: {"type":"TEXT_MESSAGE_CONTENT","timestamp":1796395544654,"messageId":"49a9f512-ed85-4ec6-9be1-227b08e20fed","delta":"ol → model**"}
+
+data: {"type":"TEXT_MESSAGE_CONTENT","timestamp":1796395544678,"messageId":"49a9f512-ed85-4ec6-9be1-227b08e20fed","delta":" and\nback as"}
+
+data: {"type":"TEXT_MESSAGE_CONTENT","timestamp":1796395544702,"messageId":"49a9f512-ed85-4ec6-9be1-227b08e20fed","delta":" a UI Messag"}
+
+data: {"type":"TEXT_MESSAGE_CONTENT","timestamp":1796395544725,"messageId":"49a9f512-ed85-4ec6-9be1-227b08e20fed","delta":"e Stream. Th"}
+
+data: {"type":"TEXT_MESSAGE_CONTENT","timestamp":1796395544748,"messageId":"49a9f512-ed85-4ec6-9be1-227b08e20fed","delta":"e tool repor"}
+
+data: {"type":"TEXT_MESSAGE_CONTENT","timestamp":1796395544771,"messageId":"49a9f512-ed85-4ec6-9be1-227b08e20fed","delta":"ted: `Showed"}
+
+data: {"type":"TEXT_MESSAGE_CONTENT","timestamp":1796395544793,"messageId":"49a9f512-ed85-4ec6-9be1-227b08e20fed","delta":" the booking"}
+
+data: {"type":"TEXT_MESSAGE_CONTENT","timestamp":1796395544815,"messageId":"49a9f512-ed85-4ec6-9be1-227b08e20fed","delta":" form for Ky"}
+
+data: {"type":"TEXT_MESSAGE_CONTENT","timestamp":1796395544838,"messageId":"49a9f512-ed85-4ec6-9be1-227b08e20fed","delta":"oto (surface"}
+
+data: {"type":"TEXT_MESSAGE_CONTENT","timestamp":1796395544860,"messageId":"49a9f512-ed85-4ec6-9be1-227b08e20fed","delta":" booking-kyo"}
+
+data: {"type":"TEXT_MESSAGE_CONTENT","timestamp":1796395544883,"messageId":"49a9f512-ed85-4ec6-9be1-227b08e20fed","delta":"to); wait fo"}
+
+data: {"type":"TEXT_MESSAGE_CONTENT","timestamp":1796395544905,"messageId":"49a9f512-ed85-4ec6-9be1-227b08e20fed","delta":"r the user t"}
+
+data: {"type":"TEXT_MESSAGE_CONTENT","timestamp":1796395544929,"messageId":"49a9f512-ed85-4ec6-9be1-227b08e20fed","delta":"o `.\n\n| Stag"}
+
+data: {"type":"TEXT_MESSAGE_CONTENT","timestamp":1796395544952,"messageId":"49a9f512-ed85-4ec6-9be1-227b08e20fed","delta":"e | Protocol"}
+
+data: {"type":"TEXT_MESSAGE_CONTENT","timestamp":1796395544975,"messageId":"49a9f512-ed85-4ec6-9be1-227b08e20fed","delta":" |\n|---|---|"}
+
+data: {"type":"TEXT_MESSAGE_CONTENT","timestamp":1796395544998,"messageId":"49a9f512-ed85-4ec6-9be1-227b08e20fed","delta":"\n| App → ser"}
+
+data: {"type":"TEXT_MESSAGE_CONTENT","timestamp":1796395545021,"messageId":"49a9f512-ed85-4ec6-9be1-227b08e20fed","delta":"ver | `POST "}
+
+data: {"type":"TEXT_MESSAGE_CONTENT","timestamp":1796395545045,"messageId":"49a9f512-ed85-4ec6-9be1-227b08e20fed","delta":"/api/chat` ("}
+
+data: {"type":"TEXT_MESSAGE_CONTENT","timestamp":1796395545067,"messageId":"49a9f512-ed85-4ec6-9be1-227b08e20fed","delta":"AI SDK `UIMe"}
+
+data: {"type":"TEXT_MESSAGE_CONTENT","timestamp":1796395545091,"messageId":"49a9f512-ed85-4ec6-9be1-227b08e20fed","delta":"ssage[]`) |\n"}
+
+data: {"type":"TEXT_MESSAGE_CONTENT","timestamp":1796395545115,"messageId":"49a9f512-ed85-4ec6-9be1-227b08e20fed","delta":"| Server → a"}
+
+data: {"type":"TEXT_MESSAGE_CONTENT","timestamp":1796395545136,"messageId":"49a9f512-ed85-4ec6-9be1-227b08e20fed","delta":"pp | SSE UI "}
+
+data: {"type":"TEXT_MESSAGE_CONTENT","timestamp":1796395545159,"messageId":"49a9f512-ed85-4ec6-9be1-227b08e20fed","delta":"Message Stre"}
+
+data: {"type":"TEXT_MESSAGE_CONTENT","timestamp":1796395545182,"messageId":"49a9f512-ed85-4ec6-9be1-227b08e20fed","delta":"am v1 |\n| Ag"}
+
+data: {"type":"TEXT_MESSAGE_CONTENT","timestamp":1796395545205,"messageId":"49a9f512-ed85-4ec6-9be1-227b08e20fed","delta":"ent → tools "}
+
+data: {"type":"TEXT_MESSAGE_CONTENT","timestamp":1796395545227,"messageId":"49a9f512-ed85-4ec6-9be1-227b08e20fed","delta":"| PydanticAI"}
+
+data: {"type":"TEXT_MESSAGE_CONTENT","timestamp":1796395545250,"messageId":"49a9f512-ed85-4ec6-9be1-227b08e20fed","delta":" function to"}
+
+data: {"type":"TEXT_MESSAGE_CONTENT","timestamp":1796395545276,"messageId":"49a9f512-ed85-4ec6-9be1-227b08e20fed","delta":"ols |\n\n```me"}
+
+data: {"type":"TEXT_MESSAGE_CONTENT","timestamp":1796395545300,"messageId":"49a9f512-ed85-4ec6-9be1-227b08e20fed","delta":"rmaid\nsequen"}
+
+data: {"type":"TEXT_MESSAGE_CONTENT","timestamp":1796395545323,"messageId":"49a9f512-ed85-4ec6-9be1-227b08e20fed","delta":"ceDiagram\n  "}
+
+data: {"type":"TEXT_MESSAGE_CONTENT","timestamp":1796395545346,"messageId":"49a9f512-ed85-4ec6-9be1-227b08e20fed","delta":"  participan"}
+
+data: {"type":"TEXT_MESSAGE_CONTENT","timestamp":1796395545368,"messageId":"49a9f512-ed85-4ec6-9be1-227b08e20fed","delta":"t App as And"}
+
+data: {"type":"TEXT_MESSAGE_CONTENT","timestamp":1796395545392,"messageId":"49a9f512-ed85-4ec6-9be1-227b08e20fed","delta":"roid app\n   "}
+
+data: {"type":"TEXT_MESSAGE_CONTENT","timestamp":1796395545414,"messageId":"49a9f512-ed85-4ec6-9be1-227b08e20fed","delta":" participant"}
+
+data: {"type":"TEXT_MESSAGE_CONTENT","timestamp":1796395545436,"messageId":"49a9f512-ed85-4ec6-9be1-227b08e20fed","delta":" S as Agent "}
+
+data: {"type":"TEXT_MESSAGE_CONTENT","timestamp":1796395545460,"messageId":"49a9f512-ed85-4ec6-9be1-227b08e20fed","delta":"server\n    p"}
+
+data: {"type":"TEXT_MESSAGE_CONTENT","timestamp":1796395545484,"messageId":"49a9f512-ed85-4ec6-9be1-227b08e20fed","delta":"articipant A"}
+
+data: {"type":"TEXT_MESSAGE_CONTENT","timestamp":1796395545505,"messageId":"49a9f512-ed85-4ec6-9be1-227b08e20fed","delta":" as Pydantic"}
+
+data: {"type":"TEXT_MESSAGE_CONTENT","timestamp":1796395545529,"messageId":"49a9f512-ed85-4ec6-9be1-227b08e20fed","delta":"AI agent\n   "}
+
+data: {"type":"TEXT_MESSAGE_CONTENT","timestamp":1796395545552,"messageId":"49a9f512-ed85-4ec6-9be1-227b08e20fed","delta":" participant"}
+
+data: {"type":"TEXT_MESSAGE_CONTENT","timestamp":1796395545575,"messageId":"49a9f512-ed85-4ec6-9be1-227b08e20fed","delta":" T as get_cu"}
+
+data: {"type":"TEXT_MESSAGE_CONTENT","timestamp":1796395545599,"messageId":"49a9f512-ed85-4ec6-9be1-227b08e20fed","delta":"rrent_time\n "}
+
+data: {"type":"TEXT_MESSAGE_CONTENT","timestamp":1796395545622,"messageId":"49a9f512-ed85-4ec6-9be1-227b08e20fed","delta":"   App->>S: "}
+
+data: {"type":"TEXT_MESSAGE_CONTENT","timestamp":1796395545645,"messageId":"49a9f512-ed85-4ec6-9be1-227b08e20fed","delta":"POST /api/ch"}
+
+data: {"type":"TEXT_MESSAGE_CONTENT","timestamp":1796395545668,"messageId":"49a9f512-ed85-4ec6-9be1-227b08e20fed","delta":"at\n    S->>A"}
+
+data: {"type":"TEXT_MESSAGE_CONTENT","timestamp":1796395545692,"messageId":"49a9f512-ed85-4ec6-9be1-227b08e20fed","delta":": run(messag"}
+
+data: {"type":"TEXT_MESSAGE_CONTENT","timestamp":1796395545716,"messageId":"49a9f512-ed85-4ec6-9be1-227b08e20fed","delta":"es)\n    A->>"}
+
+data: {"type":"TEXT_MESSAGE_CONTENT","timestamp":1796395545739,"messageId":"49a9f512-ed85-4ec6-9be1-227b08e20fed","delta":"T: call()\n  "}
+
+data: {"type":"TEXT_MESSAGE_CONTENT","timestamp":1796395545762,"messageId":"49a9f512-ed85-4ec6-9be1-227b08e20fed","delta":"  T-->>A: Sh"}
+
+data: {"type":"TEXT_MESSAGE_CONTENT","timestamp":1796395545785,"messageId":"49a9f512-ed85-4ec6-9be1-227b08e20fed","delta":"owed the boo"}
+
+data: {"type":"TEXT_MESSAGE_CONTENT","timestamp":1796395545808,"messageId":"49a9f512-ed85-4ec6-9be1-227b08e20fed","delta":"king form fo"}
+
+data: {"type":"TEXT_MESSAGE_CONTENT","timestamp":1796395545830,"messageId":"49a9f512-ed85-4ec6-9be1-227b08e20fed","delta":"r Kyoto (sur"}
+
+data: {"type":"TEXT_MESSAGE_CONTENT","timestamp":1796395545853,"messageId":"49a9f512-ed85-4ec6-9be1-227b08e20fed","delta":"face booking"}
+
+data: {"type":"TEXT_MESSAGE_CONTENT","timestamp":1796395545877,"messageId":"49a9f512-ed85-4ec6-9be1-227b08e20fed","delta":"-kyoto); wai"}
+
+data: {"type":"TEXT_MESSAGE_CONTENT","timestamp":1796395545900,"messageId":"49a9f512-ed85-4ec6-9be1-227b08e20fed","delta":"t for the us"}
+
+data: {"type":"TEXT_MESSAGE_CONTENT","timestamp":1796395545924,"messageId":"49a9f512-ed85-4ec6-9be1-227b08e20fed","delta":"er to \n    A"}
+
+data: {"type":"TEXT_MESSAGE_CONTENT","timestamp":1796395545947,"messageId":"49a9f512-ed85-4ec6-9be1-227b08e20fed","delta":"-->>S: text "}
+
+data: {"type":"TEXT_MESSAGE_CONTENT","timestamp":1796395545970,"messageId":"49a9f512-ed85-4ec6-9be1-227b08e20fed","delta":"deltas\n    S"}
+
+data: {"type":"TEXT_MESSAGE_CONTENT","timestamp":1796395545993,"messageId":"49a9f512-ed85-4ec6-9be1-227b08e20fed","delta":"-->>App: SSE"}
+
+data: {"type":"TEXT_MESSAGE_CONTENT","timestamp":1796395546016,"messageId":"49a9f512-ed85-4ec6-9be1-227b08e20fed","delta":" text-delta\n"}
+
+data: {"type":"TEXT_MESSAGE_CONTENT","timestamp":1796395546039,"messageId":"49a9f512-ed85-4ec6-9be1-227b08e20fed","delta":"```\n\n```kotl"}
+
+data: {"type":"TEXT_MESSAGE_CONTENT","timestamp":1796395546062,"messageId":"49a9f512-ed85-4ec6-9be1-227b08e20fed","delta":"in\nval contr"}
+
+data: {"type":"TEXT_MESSAGE_CONTENT","timestamp":1796395546084,"messageId":"49a9f512-ed85-4ec6-9be1-227b08e20fed","delta":"oller = Chat"}
+
+data: {"type":"TEXT_MESSAGE_CONTENT","timestamp":1796395546107,"messageId":"49a9f512-ed85-4ec6-9be1-227b08e20fed","delta":"Controller(b"}
+
+data: {"type":"TEXT_MESSAGE_CONTENT","timestamp":1796395546129,"messageId":"49a9f512-ed85-4ec6-9be1-227b08e20fed","delta":"ackend)\ncont"}
+
+data: {"type":"TEXT_MESSAGE_CONTENT","timestamp":1796395546151,"messageId":"49a9f512-ed85-4ec6-9be1-227b08e20fed","delta":"roller.send("}
+
+data: {"type":"TEXT_MESSAGE_CONTENT","timestamp":1796395546174,"messageId":"49a9f512-ed85-4ec6-9be1-227b08e20fed","delta":"\"Hello\")\n```"}
+
+data: {"type":"TEXT_MESSAGE_CONTENT","timestamp":1796395546196,"messageId":"49a9f512-ed85-4ec6-9be1-227b08e20fed","delta":"\n"}
+
+data: {"type":"TEXT_MESSAGE_END","timestamp":1796395546197,"messageId":"49a9f512-ed85-4ec6-9be1-227b08e20fed"}
+
+data: {"type":"RUN_FINISHED","timestamp":1796395546202,"threadId":"t","runId":"r1","outcome":{"type":"success"}}
+

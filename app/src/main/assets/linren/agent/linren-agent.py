@@ -18,6 +18,10 @@ linren-agent.py - LinRen 前端 <-> Husk guest 的命令执行桥（协议 v0.3�
   GET  /api/tasks                 列出任务（可按 sessionId 过滤）
   GET  /api/tasks/<taskId>        查询任务状态、阶段、PID、退出码
   GET  /api/tasks/<taskId>/log?tail=N   读取任务日志尾部
+  GET  /api/tasks/<taskId>/checkpoint     读取任务现场 checkpoint 与心跳
+  POST /api/tasks/<taskId>/checkpoint     主动落盘任务现场 checkpoint
+  POST /api/tasks/<taskId>/pause          暂停任务（SIGSTOP + 落盘，不杀进程）
+  POST /api/tasks/<taskId>/resume         续跑任务（SIGCONT，或按 checkpoint 跳过已完成步骤恢复执行）
   GET  /api/diag/locks            锁占用与 dpkg 状态诊断（只读，不杀进程）
   GET  /api/diag/session          当前会话 cwd / env / 任务
   POST /api/apt/recover           确认无占用后执行 dpkg / apt 恢复序列
@@ -36,6 +40,7 @@ import os
 import queue
 import re
 import shlex
+import shutil
 import signal
 import socket
 import subprocess
@@ -48,6 +53,15 @@ import urllib.request
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+
+# R15：统一上下文核心包（与 agent 同目录或部署在 /usr/local/share/linren/agent）
+_AGENT_DIR = os.path.dirname(os.path.abspath(__file__))
+for _core_cand in (
+    _AGENT_DIR,
+    os.path.normpath(os.path.join(_AGENT_DIR, "..", "share", "linren", "agent")),
+):
+    if os.path.isdir(os.path.join(_core_cand, "core")) and _core_cand not in sys.path:
+        sys.path.insert(0, _core_cand)
 
 IP_RE = re.compile(r"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?![\d.])")
 URL_RE = re.compile(r"https?://[^\s\"'<>]+", re.I)
@@ -70,24 +84,100 @@ SYSTEM_FATAL_RE = re.compile(
     r"wait for installed .* post-installation script failed|"
     r"error processing package libc6|error processing package libc-bin|"
     r"E:\s*Sub-process /usr/bin/dpkg", re.I)
-DANGER_RE = re.compile(
-    r"(?:rm\s+-[rf]{1,2}\s+(?:/|\*|~|\$HOME)|mkfs\.?|dd\s+if=.*of=/dev/|"
-    r":\(\)\s*\{|chmod\s+-R\s+[0-7]{3,4}\s+/|>\s*/dev/(?:sd|mmc|block)|"
-    r"wipefs|shred\s+/dev/|apt\s+(?:remove|purge)\s+-y\s+.*ubuntu-minimal)",
+# L2 不可逆风险规则（与前端 LinRenAiCore.classifyCommand 对齐）：
+# 日常只读 L0 / 可逆写 L1 都不弹确认；只有 L2 才由 /api/exec 返回 409 needsConfirm。
+L2_RE = re.compile(
+    r"(?:\b(?:rm|rmdir|unlink)\b|\b(?:dd|mkfs(?:\.[A-Za-z0-9]+)?|wipefs|shred|fdisk|sfdisk|parted|blkdiscard|truncate)\b|"
+    r"\b(?:chmod|chown|chgrp|setfacl|setcap)\b|"
+    r"\bsed\b[^;&|\n]*\s-[A-Za-z]*i|"
+    r"\btee\b(?!\s+-a)|"
+    r"\b(?:apt|apt-get)\b[^;&|\n]*\s(?:remove|purge|autoremove)\b|"
+    r"\bdpkg\b[^;&|\n]*\s(?:-r|--remove|-P|--purge)\b|"
+    r"\b(?:shutdown|reboot|halt|poweroff)\b|"
+    r"\bgit\b[^;&|\n]*\s(?:reset\s+--hard|clean\s+-[A-Za-z]*f|push\b[^;&|\n]*--force)|"
+    r":\(\)\s*\{)",
     re.I,
 )
-# ---- P0-2 退出码语义 / P0-3 风险分级 ----
-GREP_CMD_RE = re.compile(r"(?:^|\|\s*)(?:sudo\s+)?(?:grep|egrep|fgrep|rg)\b", re.I)
-CONDITION_RE = re.compile(r"^\s*(?:test\s|\[\s|\[\[\s)", re.I)
-DIFF_RE = re.compile(r"^\s*(?:sudo\s+)?(?:diff|cmp)\b", re.I)
-FIND_RE = re.compile(r"^\s*(?:sudo\s+)?find\b", re.I)
-DIAG_PREFIX_RE = re.compile(
-    r"^\s*(?:sudo\s+)?(?:ps\b|grep\b|egrep\b|fgrep\b|rg\b|dpkg\s+(?:--audit|-C)\b|"
-    r"lsof\b|fuser\b|ss\b|netstat\b|test\b|\[\s|\[\[\s|command\s+-v\b|which\b|type\b|"
-    r"ls\b|cat\b|head\b|tail\b|uptime\b|df\b|du\b|free\b|uname\b|hostname\b|id\b|"
-    r"env\b|printenv\b|pwd\b|apt\s+list\b|apt-cache\b|git\s+(?:status|log|rev-parse|branch)\b|"
-    r"curl\s+-I\b)", re.I)
-OPTIONAL_RE = re.compile(r"^\s*(?:command\s+-v|which|type)\b|\|\|\s*true\s*$", re.I)
+# 兼容旧名：历史测试与调用点仍可能引用 DANGER_RE
+DANGER_RE = L2_RE
+_QUOTED_RE = re.compile(r"'[^']*'|\"(?:[^\"\\]|\\.)*\"")
+_SAFE_REDIR_RE = re.compile(r"\d*>\s*/dev/null\b|\d*>&\d+|\d*>&-")
+_L0_CMDS = {
+    "ls", "ll", "la", "tree", "cat", "head", "tail", "less", "more", "grep", "egrep", "fgrep",
+    "rg", "awk", "gawk", "mawk", "wc", "stat", "file", "pwd", "which", "whereis", "type",
+    "whoami", "id", "groups", "date", "uptime", "uname", "arch", "nproc", "lscpu", "free",
+    "df", "du", "ps", "pstree", "pgrep", "pidof", "top", "ss", "netstat", "lsblk", "blkid",
+    "lsusb", "lspci", "findmnt", "printenv", "env", "readlink", "realpath", "dirname",
+    "basename", "md5sum", "sha1sum", "sha256sum", "cksum", "sort", "uniq", "cut", "tr",
+    "column", "nl", "od", "hexdump", "xxd", "strings", "base64", "zcat", "zgrep", "man",
+    "info", "help", "history", "tty", "sleep", "true", "false", "jq", "echo", "printf",
+}
+
+
+def _strip_quotes(cmd):
+    """去掉引号内容，避免 echo "rm -rf" 这类文本被误判为危险命令。"""
+    return _QUOTED_RE.sub("''", cmd or "")
+
+
+def _has_overwrite_redirect(code):
+    """单 > 覆盖重定向才算不可逆；>> 追加、2>&1、>/dev/null 不算。"""
+    s = _SAFE_REDIR_RE.sub(" ", code)
+    s = s.replace(">>", "  ")
+    return bool(re.search(r"(^|[^>])>(?!>)", s))
+
+
+def _segments(code):
+    return [seg.strip() for seg in re.split(r"&&|\|\||[;|\n]", code) if seg.strip()]
+
+
+def _first_cmd(seg):
+    s = seg.strip().lstrip("({").strip()
+    s = re.sub(r"^(?:\d*>&\d+|\d*>\s*/dev/null|\d*>>?\s*\S+)\s+", "", s)
+    for _ in range(6):
+        before = s
+        s = re.sub(r"^[A-Za-z_][A-Za-z0-9_]*=\S*\s+", "", s)
+        s = re.sub(r"^(?:sudo|doas)\s+(?:-[A-Za-z]+\s+)*", "", s)
+        s = re.sub(r"^(?:env|time|nohup|nice|ionice|command|builtin|stdbuf)\s+(?:-[A-Za-z0-9]+\s+)*", "", s)
+        s = re.sub(r"^timeout\s+(?:-[A-Za-z]+\s+)*\S+\s+", "", s)
+        if s == before:
+            break
+    tok = s.split()[0] if s.split() else ""
+    return tok.rsplit("/", 1)[-1].lower()
+
+
+def is_irreversible(cmd):
+    """L2 不可逆命令判定（409 二次确认的唯一入口）。"""
+    code = _strip_quotes(cmd)
+    return bool(L2_RE.search(code) or _has_overwrite_redirect(code))
+
+
+def classify_risk_level(cmd):
+    """L0 只读 / L1 可逆写 / L2 不可逆（L2 才弹确认）。"""
+    code = _strip_quotes(cmd)
+    if is_irreversible(cmd):
+        return "L2"
+    if re.search(r">>", code):
+        return "L1"
+    segs = _segments(code)
+    if not segs:
+        return "L0"
+    for seg in segs:
+        first = _first_cmd(seg)
+        if first in _L0_CMDS:
+            continue
+        # 只读白名单命令的常见只读子命令
+        if first == "git" and re.search(r"\bgit\s+(?:status|log|diff|show|branch|remote\s+-v)\b", seg):
+            continue
+        if first in ("apt", "apt-get") and re.search(r"\b(?:list|show|search|policy|depends)\b", seg):
+            continue
+        if first == "systemctl" and re.search(r"\b(?:status|is-active|is-enabled|list-units|show)\b", seg):
+            continue
+        if first in ("python", "python3", "node") and re.search(r"\s(?:--version|-V)(?:\s|$)", seg):
+            continue
+        if first == "find" and re.search(r"\s-(?:delete|exec|execdir|ok|okdir)\b", seg):
+            return "L1"
+        return "L1"
+    return "L0"
 BASH_SYNTAX_RE = re.compile(r"syntax error|unexpected (?:token|end of file)|command not found", re.I)
 APT_MUTATING_RE = re.compile(
     r"\b(?:apt|apt-get)\s+(?:-[a-zA-Z0-9]+\s+)*(?:install|upgrade|dist-upgrade|"
@@ -104,10 +194,19 @@ RECOVERY_APT = [
 ]
 
 MAX_COMMANDS = 200
-MAX_CMD_LEN = 4096
-MAX_OUTPUT = 512 * 1024
-DEFAULT_TIMEOUT = 20
+MAX_CMD_LEN = 1024 * 1024  # 1MB 多行脚本保真上限
+MAX_OUTPUT = 2 * 1024 * 1024  # 2MB 输出上限，超长截断标记
+DEFAULT_TIMEOUT = 60
 BG_DEFAULT_TIMEOUT = 1800
+MAX_EXEC_TIMEOUT = 86400         # 前后台统一上限 24h，消除「无限」口径差
+# P0-3：心跳落盘间隔默认 30s，运行时可配（POST /api/tasks/checkpoint-policy）
+CHECKPOINT_HEARTBEAT_SEC = min(600.0, max(5.0, float(os.environ.get("HUSK_LINREN_CHECKPOINT_HEARTBEAT", "30"))))
+CHECKPOINT_POLICY = {"heartbeatSec": CHECKPOINT_HEARTBEAT_SEC, "default": 30.0,
+                     "min": 5.0, "max": 600.0, "restartRecover": True}
+def checkpoint_heartbeat():
+    return float(CHECKPOINT_POLICY.get("heartbeatSec") or 30.0)
+TASK_STATES = ("pending", "running", "paused", "resumed", "killed",
+               "done", "failed", "cancelled", "timeout")
 UPSTREAM = os.environ.get("LINREN_UPSTREAM", "https://api.deepseek.com/v1").rstrip("/")
 TOKEN = os.environ.get("HUSK_LINREN_TOKEN", "")
 DEV_NO_TOKEN = os.environ.get("HUSK_LINREN_ALLOW_DEV", "") == "1"
@@ -122,6 +221,8 @@ STATE_LOCK = threading.RLock()
 TASKS = {}            # taskId -> pid（兼容旧逻辑）
 CANCELLED = set()
 TASK_RECORDS = {}     # taskId -> 完整任务记录
+TASK_WAKE = {}        # taskId -> threading.Event（pending/paused 唤醒）
+PENDING_QUEUE = []    # 并发满时排队挂起的 taskId
 SESSIONS = {}         # sessionId -> {"cwd", "env", "tasks": set}
 ARGS = None
 
@@ -135,6 +236,20 @@ def config_int(name, default, lo, hi):
 
 def max_commands():
     return config_int("HUSK_LINREN_MAX_COMMANDS", MAX_COMMANDS, 1, 500)
+
+
+def max_bg_concurrent():
+    return config_int("HUSK_LINREN_MAX_BG_TASKS", 2, 1, 8)
+
+
+def clamp_timeout(raw, default):
+    """前后台统一超时钳制：5s ~ MAX_EXEC_TIMEOUT(24h)，未配置传 None 走后端默认。"""
+    if raw is None or raw == "":
+        return default
+    try:
+        return max(5, min(int(raw), MAX_EXEC_TIMEOUT))
+    except (TypeError, ValueError):
+        return default
 
 
 def guest_root():
@@ -195,24 +310,74 @@ def status_payload():
             "sessionBody": "sessionId",
             "tokenHeader": "X-Linren-Token",
             "sseEvents": ["task", "cmd", "chunk", "stop", "done"],
+            "taskStates": list(TASK_STATES),
+            "taskActions": {
+                "pause": "POST /api/tasks/<taskId>/pause",
+                "resume": "POST /api/tasks/<taskId>/resume",
+                "checkpoint": "GET|POST /api/tasks/<taskId>/checkpoint",
+            },
+        },
+        "checkpointPolicy": {
+            "heartbeatSec": checkpoint_heartbeat(),
+            "default": CHECKPOINT_POLICY["default"],
+            "min": CHECKPOINT_POLICY["min"], "max": CHECKPOINT_POLICY["max"],
+            "restartRecover": True,
+            "actions": ["POST /api/tasks/<taskId>/checkpoint", "POST /api/tasks/<taskId>/pause",
+                        "POST /api/tasks/<taskId>/resume", "POST /api/tasks/checkpoint-policy"],
+            "fields": ["cwd", "commands", "env", "stdin", "outputOffset", "startedAt"],
+        },
+        "timeoutPolicy": {
+            "default": DEFAULT_TIMEOUT,
+            "backgroundDefault": BG_DEFAULT_TIMEOUT,
+            "min": 5,
+            "max": MAX_EXEC_TIMEOUT,
+            "unlimited": MAX_EXEC_TIMEOUT,
+            "scope": "foreground+background",
         },
         "session": session_summary("default", create=False),
         "execRoot": str(ARGS.cwd),
     }
 
 
-def inject_frontend_token(body, supplied_token):
-    """Only an authenticated host request may receive the runtime token in the page."""
+def inject_frontend_token(body, supplied_token, rel=""):
+    """Only an authenticated host request may receive the runtime token in the page.
+
+    兼容两类前端，且都不要求改动 HTML 源文件：
+    - DEPRECATED（P2-3，旧多文件 UI 已从 assets 移除）：含 <script src="js/husk-bridge.js" 标记的兼容分支；
+    - 1.0.31 暗黑极简自包含原型（index.html 原封不动、无任何本地脚本标记）：
+      token 注入 <head>，并在 </body> 前追加独立对接层 /js/linren-bridge.js，
+      由对接层接管文件转移等真实能力。
+    """
     supplied = (supplied_token or "").encode("utf-8")
     expected = TOKEN.encode("utf-8")
     if not TOKEN or not hmac.compare_digest(supplied, expected):
         return body
     text = body.decode("utf-8", "replace")
-    marker = '<script src="js/husk-bridge.js"'
-    if marker not in text:
+    # 只识别已注入的脚本赋值；页面 JS 中读取该变量名（如 index.html/ops.js 的鉴权头）不算已注入
+    if re.search(r"window\.__LINREN_TOKEN__\s*=", text):
         return body
     inject = "<script>window.__LINREN_TOKEN__=" + json.dumps(TOKEN) + "</script>"
-    return text.replace(marker, inject + "\n  " + marker, 1).encode("utf-8")
+    marker = '<script src="js/husk-bridge.js"'
+    if marker in text:
+        return text.replace(marker, inject + "\n  " + marker, 1).encode("utf-8")
+
+    # 无旧标记的 HTML（新版自包含原型 / settings.html）：通用 token 注入
+    head_close = text.lower().find("</head>")
+    if head_close != -1:
+        text = text[:head_close] + inject + "\n" + text[head_close:]
+    else:
+        text = inject + text
+
+    norm_rel = str(rel or "").replace("\\", "/").lstrip("/")
+    is_index = (not norm_rel) or norm_rel == "index.html" or norm_rel.endswith("/index.html")
+    if is_index and "linren-bridge.js" not in text:
+        bridge_tag = '<script src="/js/linren-bridge.js"></script>'
+        body_close = text.lower().rfind("</body>")
+        if body_close != -1:
+            text = text[:body_close] + bridge_tag + "\n" + text[body_close:]
+        else:
+            text += bridge_tag
+    return text.encode("utf-8")
 
 
 # ---------------------------------------------------------------------------
@@ -267,56 +432,39 @@ def classify_error(rc, stderr, timeout=False, cancelled=False):
 
 
 def classify_risk(cmd):
-    """critical：后续缺少就无法成立；diagnostic：查询状态；optional：缺失可降级。"""
-    if OPTIONAL_RE.search(cmd):
-        return "optional"
-    # 管道中的 grep、test/find/diff/cmp、dpkg --audit 都属于"检查状态"，不是产物步骤
-    if (GREP_CMD_RE.search(cmd) or CONDITION_RE.search(cmd) or FIND_RE.search(cmd) or
-            DIFF_RE.search(cmd) or re.search(r"\bdpkg\s+(?:--audit|-C)\b", cmd, re.I) or
-            DIAG_PREFIX_RE.search(cmd)):
-        return "diagnostic"
-    return "critical"
+    """保留两类对外取值：L2 不可逆 -> danger，其余（L0/L1）-> normal。"""
+    return "danger" if is_irreversible(cmd) else "normal"
 
 
 def semantic_flags(cmd, rc, stderr, err_class):
-    """结合命令用途识别'无匹配'/'条件为假'，而不是只看退出码。"""
+    """只看退出码与 stderr，不再按命令前缀推断用途。"""
     clean_err = (stderr or "").strip()
-    no_match = False
-    condition_false = False
-    syntax_error = err_class == "syntax_error"
-    command_not_found = err_class == "command_not_found"
-    permission_denied = err_class == "permission_denied"
-    if rc == 1 and not clean_err:
-        if GREP_CMD_RE.search(cmd) or FIND_RE.search(cmd):
-            no_match = True
-        elif CONDITION_RE.search(cmd) or DIFF_RE.search(cmd):
-            condition_false = True
+    no_match = rc == 1 and not clean_err
     if no_match:
         err_class = "no_match"
-    elif condition_false:
-        err_class = "condition_false"
     return {
         "errorClass": err_class,
         "noMatch": no_match,
-        "conditionFalse": condition_false,
-        "commandNotFound": command_not_found,
-        "permissionDenied": permission_denied,
-        "syntaxError": syntax_error,
-        "runtimeError": err_class not in ("success", "no_match", "condition_false"),
+        "conditionFalse": False,
+        "commandNotFound": err_class == "command_not_found",
+        "permissionDenied": err_class == "permission_denied",
+        "syntaxError": err_class == "syntax_error",
+        "runtimeError": err_class not in ("success", "no_match"),
         "signal": signal_of(rc),
     }
 
 
 def should_continue(cmd, result):
-    """失败即停边界：诊断/可选命令的无匹配或条件为假不构成致命错误。"""
-    if result["exitCode"] == 0:
+    """单项失败不再中断整批；仅高危命令、系统级致命错误或被信号杀死才停止后续步骤。"""
+    if not result or result.get("exitCode") == 0:
         return True
-    if result["risk"] in ("diagnostic", "optional") and result["errorClass"] in (
-            "success", "no_match", "condition_false"):
-        return True
-    if result["errorClass"] in ("no_match", "condition_false"):
-        return True
-    return False
+    if result.get("errorClass") == "system_fatal":
+        return False
+    if result.get("signal") is not None:
+        return False
+    if result.get("risk") == "danger":
+        return False
+    return True
 
 
 def recovery_for(result):
@@ -394,101 +542,31 @@ def collect(output):
 
 
 def dangerous(commands):
-    return [c for c in commands if DANGER_RE.search(c)]
+    return [c for c in commands if is_irreversible(c)]
 
 
-# ---------------------------------------------------------------------------
-# P0-3：产物依赖追踪（在执行器层强制拦截，不依赖 AI 自觉）
-# ---------------------------------------------------------------------------
-def extract_artifacts(cmd):
-    arts = set()
-    m = re.search(r"\bgit\s+clone\b[^\n]*?(?:https?://\S+|git@\S+)\s+([A-Za-z0-9_./-]+)", cmd)
-    if m:
-        arts.add(m.group(1).rstrip("/"))
-    for m in re.finditer(r"\b(?:mkdir|touch|install\s+-d)\s+(?:-[a-zA-Z]+\s+)*([^\s;|&]+)", cmd):
-        arts.add(m.group(1).rstrip("/"))
-    for m in re.finditer(r"\b(?:curl|wget)\b[^\n]*?-\s*o\s+([^\s;|&]+)", cmd):
-        arts.add(m.group(1).rstrip("/"))
-    m = re.search(r"\bwget\s+([^\s;|&]+)", cmd)
-    if m and "://" in m.group(1):
-        arts.add(Path(urllib.parse.urlparse(m.group(1)).path).name)
-    m = re.search(r"\b(?:tar|unzip)\s+[^\n]*?-C\s+([^\s;|&]+)", cmd)
-    if m:
-        arts.add(m.group(1).rstrip("/"))
-    return {a for a in arts if a and a not in (".", "/", "~")}
-
-
-def failure_kind(cmd, result):
-    if result["errorClass"] == "system_fatal":
-        return "system"
-    if re.search(r"\bgit\s+clone\b", cmd, re.I):
-        return "clone"
-    if APT_MUTATING_RE.search(cmd) or re.search(r"\b(?:pip|pip3|npm)\s+install\b", cmd, re.I):
-        return "install"
-    if re.search(r"\b(?:curl|wget)\b", cmd, re.I):
-        return "download"
-    if re.search(r"\b(?:mkdir|touch)\b", cmd, re.I):
-        return "mkdir"
-    if re.search(r"\b(?:cmake|make|go\s+build|cargo\s+build)\b", cmd, re.I):
-        return "build"
-    return "other"
-
-
-CHAIN_DEPS = {
-    "clone": r"^\s*(?:cd\s|make\b|cmake\b|pip3?\s+install|npm\s+install|git\s+-C\s)",
-    "download": r"^\s*(?:tar\b|unzip\b|dpkg\s+-i\b|bash\s+\S+\.sh|sh\s+\S+\.sh|cat\s+\S+\s*\|\s*sh)",
-    "mkdir": r"^\s*cd\s",
-    "install": r"^\s*(?:cd\s|make\b|cmake\b|python3?\s+-m\s+pip|pip3?\s+install|npm\s+install)",
-    "build": r"^\s*(?:make\s+install|cmake\s+--install|cp\s+)",
-}
-
-
-def blocker_for(cmd, failed_steps):
-    """返回被拦截原因或 None。"""
-    for step in failed_steps:
-        arts = step["artifacts"]
-        for a in arts:
-            if re.search(r"(?<![\w.-])" + re.escape(a) + r"(?![\w.-])", cmd):
-                return {
-                    "reason": "前置命令 #%d 未生成依赖产物 %s" % (step["index"] + 1, a),
-                    "blockedBy": step["index"],
-                    "blockedCommand": step["command"],
-                    "exitCode": step["exitCode"],
-                    "recovery": step["recovery"],
-                }
-        kind = step["kind"]
-        pat = CHAIN_DEPS.get(kind)
-        if pat and re.search(pat, cmd, re.I) and step["index"] + 1 < len(failed_steps) + 2:
-            # 只拦截紧邻失败步骤的链式动作，避免误伤完全无关命令
-            if step["index"] >= failed_steps[-1]["index"] - 1:
-                return {
-                    "reason": "前置 %s 失败，阻止依赖该产物的后续步骤" % kind,
-                    "blockedBy": step["index"],
-                    "blockedCommand": step["command"],
-                    "exitCode": step["exitCode"],
-                    "recovery": step["recovery"],
-                }
-    return None
-
-
-def finish(results, requested=None, blocked_by=None, session_id="default"):
+def finish(results, requested=None, session_id="default"):
     stdout = "\n".join(r.get("stdout", "") for r in results if r.get("stdout"))
     stderr = "\n".join(r.get("stderr", "") for r in results if r.get("stderr"))
     net = collect(stdout + "\n" + stderr)
-    failed = next((i for i, r in enumerate(results) if not should_continue(r["command"], r)), None)
-    error_class = classify_error(results[failed]["exitCode"], results[failed]["stderr"],
-                                 results[failed].get("timeout"), results[failed].get("cancelled")) \
-        if failed is not None else (blocked_by["errorClass"] if blocked_by else "success")
+    first_failed = next((i for i, r in enumerate(results) if r.get("exitCode") != 0), None)
+    stop_at = next((i for i, r in enumerate(results) if not should_continue(r["command"], r)), None)
+    error_class = classify_error(results[first_failed]["exitCode"], results[first_failed]["stderr"],
+                                 results[first_failed].get("timeout"), results[first_failed].get("cancelled")) \
+        if first_failed is not None else "success"
     total = requested if requested is not None else len(results)
     return {
-        "ok": failed is None and blocked_by is None,
-        "exitCode": results[failed]["exitCode"] if failed is not None else (blocked_by["exitCode"] if blocked_by else 0),
-        "stoppedAt": failed if failed is not None else (blocked_by["index"] if blocked_by else None),
-        "stoppedEarly": (failed is not None and failed + 1 < total) or blocked_by is not None,
-        "errorClass": error_class,
-        "blocked": error_class == "system_fatal" or bool(blocked_by),
-        "blockedBy": blocked_by,
-        "completedSteps": len([r for r in results if r["exitCode"] == 0]),
+        "ok": first_failed is None,
+        "exitCode": results[first_failed]["exitCode"] if first_failed is not None else 0,
+        "stoppedAt": stop_at,
+        "stoppedEarly": bool(stop_at is not None and stop_at + 1 < total),
+        "errorClass": error_class if first_failed is not None else "success",
+        "blocked": bool(stop_at is not None and (
+            results[stop_at].get("risk") == "danger" or
+            error_class == "system_fatal" or
+            results[stop_at].get("signal") is not None)),
+        "blockedBy": None,
+        "completedSteps": len([r for r in results if r.get("exitCode") == 0]),
         "sessionId": session_id,
         "session": session_summary(session_id, create=False),
         "durationMs": sum(r.get("durationMs", 0) for r in results),
@@ -505,12 +583,22 @@ def finish(results, requested=None, blocked_by=None, session_id="default"):
 def session_get(session_id, create=True):
     with STATE_LOCK:
         if session_id not in SESSIONS and create:
+            sid = re.sub(r"[^A-Za-z0-9_.-]", "", str(session_id))[:64] or "default"
+            work = Path("/root/.linren/sessions") / sid
+            try:
+                work.mkdir(parents=True, exist_ok=True)
+            except OSError:
+                work = Path("/tmp/linren-sessions") / sid
+                work.mkdir(parents=True, exist_ok=True)
             SESSIONS[session_id] = {
-                "cwd": str(ARGS.cwd) if ARGS else "/root",
+                "cwd": str(work),
                 "env": {},
                 "tasks": set(),
+                "workDir": str(work),
+                "locked": False,
             }
-        return SESSIONS.get(session_id, {"cwd": str(ARGS.cwd) if ARGS else "/root", "env": {}, "tasks": set()})
+        return SESSIONS.get(session_id, {"cwd": str(ARGS.cwd) if ARGS else "/root", "env": {}, "tasks": set(), "workDir": "/root", "locked": False})
+
 
 
 def session_summary(session_id, create=False):
@@ -569,26 +657,57 @@ def session_update_from_state(session_id, before_path, after_path):
 
 
 def wrap_command(cmd, session_id):
-    """把会话状态注入到每条命令，并在命令结束后回传 cwd/export 变化。"""
+    """多行保真：整段写入临时脚本，用 bash 执行；同一 session 保持 cwd/export。"""
     sess = session_get(session_id, create=True)
     tag = uuid.uuid4().hex[:12]
     base = "/tmp/linren-state-%s" % tag
     before, after = base + ".before", base + ".after"
+    script = base + ".sh"
     prefix = session_env_prefix(sess)
-    body = (
-        "{ " + prefix + "; }; "
-        "export -p > " + shlex.quote(before) + "; "
-        + cmd + "\n"
-        "__LR_RC=$?; "
-        "printf '%s' \"$PWD\" > " + shlex.quote(after + ".cwd") + "; "
-        "export -p > " + shlex.quote(after) + "; "
-        "exit $__LR_RC"
+    cwd0 = sess.get("cwd") or "/root"
+    # 用户脚本原样写入，禁止压成单行
+    user_script = cmd if cmd.endswith("\n") else (cmd + "\n")
+    wrapper = (
+        "#!/usr/bin/env bash\n"
+        "set +e\n"
+        "cd %s 2>/dev/null || cd /root\n"
+        "%s\n"
+        "export -p > %s 2>/dev/null || true\n"
+        "# --- user script ---\n"
+        "%s"
+        "\n__LR_RC=$?\n"
+        "printf '%%s' \"$PWD\" > %s\n"
+        "export -p > %s 2>/dev/null || true\n"
+        "exit $__LR_RC\n"
+    ) % (
+        shlex.quote(cwd0),
+        prefix.replace("\n", "; "),
+        shlex.quote(before),
+        user_script,
+        shlex.quote(after + ".cwd"),
+        shlex.quote(after),
     )
-    return body, (before, after)
+    try:
+        with open(script, "w", encoding="utf-8") as f:
+            f.write(wrapper)
+        os.chmod(script, 0o700)
+    except OSError as e:
+        # 回退：仍返回可执行串
+        body = "cd %s; %s; %s" % (shlex.quote(cwd0), prefix, cmd)
+        return body, (before, after)
+    # spawn 侧执行 bash script 路径
+    body = "bash %s" % shlex.quote(script)
+    return body, (before, after, script)
+
 
 
 def cleanup_state_files(paths):
-    for p in (paths[0], paths[1], paths[1] + ".cwd"):
+    if not paths:
+        return
+    targets = [paths[0], paths[1], paths[1] + ".cwd"]
+    if len(paths) > 2:
+        targets.append(paths[2])
+    for p in targets:
         try:
             os.unlink(p)
         except OSError:
@@ -622,10 +741,11 @@ def kill_task(pid, graceful=False):
             pass
 
 
-def spawn(cmd, timeout, flags):
+def spawn(cmd, timeout, flags, cwd=None, env=None):
     p = subprocess.Popen(
         ["/bin/bash", "-lc", cmd],
-        cwd=str(ARGS.cwd),
+        cwd=str(cwd or ARGS.cwd),
+        env=env,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
@@ -660,12 +780,55 @@ def read_streams(p, q):
     q.put(None)
 
 
-def run_one(cmd, timeout, emit=None, task_id=None, session_id="default"):
+_RUNTIME_ENV_FILES = (
+    "/root/.linren/env.perf",
+    "/root/.linren/env.conc",
+    "/root/.linren/env.ccache",
+    "/root/.linren/env.tmpfs",
+    "/root/.linren/env.dlcache",
+)
+
+
+def _apply_runtime_env(env=None):
+    """把设置页「性能档位 / 并发数 / 缓存加速」写入的 env.* 合并进命令环境，确保开关真实生效。
+
+    特别注意 ccache 的 PATH 写成 `/usr/lib/ccache:$PATH`，这里把 $PATH 展开成当前 PATH。
+    """
+    out = dict(env) if env is not None else os.environ.copy()
+    for fp in _RUNTIME_ENV_FILES:
+        try:
+            text = Path(fp).read_text(encoding="utf-8")
+        except OSError:
+            continue
+        for raw in text.splitlines():
+            line = raw.strip()
+            if not line.startswith("export "):
+                continue
+            body = line[7:].strip()
+            if "=" not in body:
+                continue
+            k, v = body.split("=", 1)
+            k = k.strip()
+            v = v.strip()
+            if len(v) >= 2 and v[0] == v[-1] and v[0] in ("'", '"'):
+                v = v[1:-1]
+            if not re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", k or ""):
+                continue
+            if "$PATH" in v:
+                v = v.replace("$PATH", out.get("PATH", ""))
+            out[k] = v
+    return out
+
+
+def run_one(cmd, timeout, emit=None, task_id=None, session_id="default", cwd=None, env=None):
+    env = _apply_runtime_env(env)
     out, err, truncated = [], [], False
     started = time.monotonic()
     if task_id and task_id in CANCELLED:
+        # 取消标记是一次性的：消费掉再返回，避免任务「继续」后所有后续命令都直接 cancelled
+        CANCELLED.discard(task_id)
         r = {"command": cmd, "exitCode": 124, "stdout": "", "stderr": "cancelled\n",
-             "durationMs": 0, "timeout": False, "cancelled": True, "risk": classify_risk(cmd),
+             "durationMs": 0, "timeout": False, "cancelled": True, "risk": classify_risk(cmd), "riskLevel": classify_risk_level(cmd),
              "phase": "cancelled", "stderrExcerpt": "cancelled"}
         r.update(semantic_flags(cmd, 124, "cancelled", "timeout_cancelled"))
         r["recovery"] = recovery_for(r)
@@ -674,7 +837,7 @@ def run_one(cmd, timeout, emit=None, task_id=None, session_id="default"):
     flags = {"timeout": False}
     try:
         wrapped, state_paths = wrap_command(cmd, session_id)
-        p, timer = spawn(wrapped, timeout, flags)
+        p, timer = spawn(wrapped, timeout, flags, cwd=cwd, env=env)
         if task_id:
             TASKS[task_id] = p.pid
             rec = TASK_RECORDS.get(task_id)
@@ -719,6 +882,19 @@ def run_one(cmd, timeout, emit=None, task_id=None, session_id="default"):
             rc = 124
         duration = int((time.monotonic() - started) * 1000)
         stdout_text, stderr_text = "".join(out), "".join(err)
+        # 三通道结构化展示（调用方/指令框统一解析）
+        def _blk(label, text):
+            text = text if text else "(empty)"
+            return "[%s] %s" % (label, text if text.endswith("\n") else text + "\n")
+        structured = "[cmd] %s\n" % (cmd if len(cmd) < 500 else cmd[:500] + "…")
+        structured += _blk("stdout", stdout_text)
+        structured += _blk("stderr", stderr_text)
+        if timed_out:
+            structured += "[timeout] after %ss\n" % timeout
+        structured += "[exit %s] 耗时 %sms\n" % (rc if not timed_out else 124, duration)
+        if truncated:
+            structured += "[truncated: output exceeded %d bytes]\n" % MAX_OUTPUT
+
         if truncated:
             stderr_text += "[output truncated at %d bytes]\n" % MAX_OUTPUT
         err_class = classify_error(rc, stderr_text, timeout=timed_out,
@@ -727,23 +903,21 @@ def run_one(cmd, timeout, emit=None, task_id=None, session_id="default"):
             err_class = "timeout_cancelled"
         result = {
             "command": cmd, "exitCode": rc,
-            "stdout": stdout_text, "stderr": stderr_text,
+            "stdout": stdout_text, "stderr": stderr_text, "display": structured, "structured": True,
             "durationMs": duration,
             "timeout": timed_out, "cancelled": cancelled and not timed_out,
-            "risk": classify_risk(cmd),
+            "risk": classify_risk(cmd), "riskLevel": classify_risk_level(cmd),
             "phase": apt_phase(stdout_text + "\n" + stderr_text) if APT_MUTATING_RE.search(cmd) else "n/a",
             "stderrExcerpt": stderr_text.strip()[-600:],
         }
         result.update(semantic_flags(cmd, rc, stderr_text, err_class))
         result["recovery"] = recovery_for(result)
-        arts = sorted(extract_artifacts(cmd)) if (result["exitCode"] != 0 and result["risk"] == "critical") else []
-        result["artifacts"] = arts
         return result
     except Exception as e:  # noqa: BLE001
         r = {"command": cmd, "exitCode": 1, "stdout": "".join(out), "stderr": str(e),
              "durationMs": int((time.monotonic() - started) * 1000),
-             "timeout": False, "cancelled": False, "risk": classify_risk(cmd),
-             "phase": "error", "stderrExcerpt": str(e)[:600], "artifacts": []}
+             "timeout": False, "cancelled": False, "risk": classify_risk(cmd), "riskLevel": classify_risk_level(cmd),
+             "phase": "error", "stderrExcerpt": str(e)[:600]}
         r.update(semantic_flags(cmd, 1, str(e), "runtime_error"))
         r["recovery"] = recovery_for(r)
         return r
@@ -756,6 +930,215 @@ def run_one(cmd, timeout, emit=None, task_id=None, session_id="default"):
             CANCELLED.discard(task_id)
 
 
+# ---------------------------------------------------------------------------
+# 任务状态机与 checkpoint 心跳：pending / running / paused / resumed / killed
+# ---------------------------------------------------------------------------
+def _wake(task_id):
+    ev = TASK_WAKE.get(task_id)
+    if ev:
+        ev.set()
+
+
+def _wait_signal(task_id, timeout=0.25):
+    ev = TASK_WAKE.setdefault(task_id, threading.Event())
+    ev.wait(timeout=timeout)
+    ev.clear()
+
+
+def _proc_alive(pid):
+    if not pid or pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+        return True
+    except OSError:
+        return False
+
+
+def _checkpoint_path(task_id, log_file):
+    return Path(log_file).parent / "checkpoints" / (task_id + ".json")
+
+
+def read_task_checkpoint(task_id, log_file=None):
+    if not log_file:
+        rec = TASK_RECORDS.get(task_id)
+        log_file = rec.get("logFile") if rec else None
+    if not log_file:
+        return None
+    try:
+        return json.loads(_checkpoint_path(task_id, log_file).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def _safe_env(session_id):
+    """落盘环境变量：密码/令牌类值一律打码，避免诊断信息泄露。"""
+    try:
+        sess = session_get(session_id, create=False) or {}
+        raw = sess.get("env") or {}
+    except Exception:
+        raw = {}
+    out = {}
+    for k, v in dict(raw).items():
+        key = str(k)
+        out[key] = "***" if re.search(r"(?i)key|token|secret|pass|credential|auth", key) else str(v)
+    return out
+
+
+def write_task_checkpoint(rec, trigger=None):
+    """原子落盘任务现场与心跳；心跳沿用同一 checkpointId，避免恢复时误判为新断点。"""
+    task_id = rec["taskId"]
+    log_file = rec.get("logFile")
+    if not log_file:
+        return None
+    path = _checkpoint_path(task_id, log_file)
+    old = read_task_checkpoint(task_id, log_file) or {}
+    try:
+        log_size = Path(log_file).stat().st_size
+    except OSError:
+        log_size = old.get("logSize")
+    now = round(time.time(), 3)
+    cp = {
+        "checkpointId": old.get("checkpointId") or ("cp-" + uuid.uuid4().hex[:10]),
+        "taskId": task_id,
+        "sessionId": rec["sessionId"],
+        "command": rec.get("command"),
+        "commands": list(rec.get("sourceCommands") or rec.get("commands") or []),
+        "completedSteps": int(rec.get("completedSteps") or 0),
+        "activeStep": rec.get("activeStep"),
+        "status": rec.get("status"),
+        "phase": rec.get("phase"),
+        "pid": rec.get("pid"), "pgid": rec.get("pgid"),
+        # P0-3 完整现场：cwd / 完整命令 / 环境变量 / stdin / 输出 offset / 启动时间
+        "cwd": str(ARGS.cwd),
+        "env": _safe_env(rec["sessionId"]),
+        "stdin": str(rec.get("stdin") or ""),
+        "outputOffset": int(log_size or old.get("outputOffset") or 0),
+        "startedAt": float(rec.get("startedAt") or (old.get("createdAt") or now)),
+        "checkpointVersion": 2,
+        "logFile": log_file, "logSize": log_size,
+        "heartbeatAt": now, "createdAt": old.get("createdAt") or now,
+        "pausedTotal": round(float(rec.get("pausedTotal") or 0.0), 3),
+        "pausedSince": rec.get("pausedSince"),
+        "pauseReason": rec.get("pauseReason"),
+        "resumedFrom": rec.get("resumedFrom"),
+        "timeoutLimit": rec.get("timeoutLimit"),
+        "processAlive": _proc_alive(rec.get("pid")),
+        "source": "linren-agent.TASK_RECORDS + logFile + /proc/<pid>/status",
+    }
+    if trigger:
+        cp["trigger"] = trigger
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(cp, ensure_ascii=False), encoding="utf-8")
+        os.replace(str(tmp), str(path))
+    except OSError:
+        return None
+    rec["checkpointId"] = cp["checkpointId"]
+    rec["heartbeatAt"] = now
+    return cp
+
+
+def _checkpoint_files():
+    out = []
+    for d in (Path("/root/.linren/tasks/checkpoints"), Path("/tmp/linren-tasks/checkpoints")):
+        try:
+            out.extend(sorted(d.glob("*.json")))
+        except OSError:
+            pass
+    return out
+
+
+def resolve_task_id(token):
+    """支持用 checkpointId 恢复：返回真实 taskId。"""
+    if TASK_RECORDS.get(token):
+        return token
+    for f in _checkpoint_files():
+        try:
+            cp = json.loads(f.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if cp.get("checkpointId") == token or f.stem == token:
+            return cp.get("taskId") or f.stem
+    return None
+
+
+def restore_records_from_disk():
+    """P0-3：进程被杀 / 应用被系统回收后重启，按 checkpoint 重建可续跑记录。"""
+    restored = []
+    for f in _checkpoint_files():
+        try:
+            cp = json.loads(f.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        tid = cp.get("taskId") or f.stem
+        if tid in TASK_RECORDS:
+            continue
+        cmds = list(cp.get("commands") or [])
+        done = int(cp.get("completedSteps") or 0)
+        if cp.get("status") in ("done", "cancelled") or done >= len(cmds):
+            continue
+        log_file = str(cp.get("logFile") or "")
+        if not log_file:
+            continue
+        rec = {
+            "taskId": tid, "sessionId": cp.get("sessionId") or "default",
+            "command": cp.get("command") or " && ".join(cmds),
+            "commands": cmds, "sourceCommands": list(cmds),
+            "background": True, "status": "killed",
+            "startedAt": float(cp.get("startedAt") or cp.get("createdAt") or time.time()),
+            "logFile": log_file, "phase": "recovered", "pid": None, "pgid": None,
+            "exitCode": None, "errorClass": "signal_terminated",
+            "cancelled": False, "timeout": False, "stderrExcerpt": "",
+            "recovery": [], "timeoutLimit": cp.get("timeoutLimit") or BG_DEFAULT_TIMEOUT,
+            "completedSteps": done, "activeStep": done,
+            "resumedFrom": cp.get("resumedFrom"), "pausedTotal": 0.0, "pausedSince": None,
+            "pausedAt": None, "resumedAt": None, "pauseReason": None,
+            "checkpointId": cp.get("checkpointId"), "heartbeatAt": cp.get("heartbeatAt"),
+            "killSignal": "app_recycled", "outputOffset": int(cp.get("outputOffset") or 0),
+            "stdin": cp.get("stdin") or "", "recovered": True,
+        }
+        TASK_RECORDS[tid] = rec
+        TASK_WAKE[tid] = threading.Event()
+        restored.append(tid)
+    return restored
+
+
+def _append_task_log(rec, line):
+    try:
+        with open(rec["logFile"], "ab", buffering=0) as lf:
+            lf.write(line.encode("utf-8"))
+    except OSError:
+        pass
+
+
+def _effective_elapsed(rec):
+    """扣除挂起时长的有效运行时间，避免暂停期间误触发超时。"""
+    now = time.time()
+    paused_extra = max(0.0, now - rec["pausedSince"]) if rec.get("pausedSince") else 0.0
+    return max(0.0, now - float(rec["startedAt"]) - float(rec.get("pausedTotal") or 0.0) - paused_extra)
+
+
+def _active_bg_count():
+    return sum(1 for r in TASK_RECORDS.values()
+               if r.get("background") and r.get("status") in ("running", "resumed", "paused"))
+
+
+def _dispatch_pending():
+    with STATE_LOCK:
+        while PENDING_QUEUE and _active_bg_count() < max_bg_concurrent():
+            tid = PENDING_QUEUE.pop(0)
+            rec = TASK_RECORDS.get(tid)
+            if not rec or rec.get("status") != "pending":
+                continue
+            rec["status"] = "running"
+            rec["startedAt"] = time.time()  # 排队时间不计入超时
+            _append_task_log(rec, "[linren-task] pending -> running (slot available)\n")
+            write_task_checkpoint(rec, {"reason": "pending_dispatch"})
+            _wake(tid)
+
+
 def cancel_task(task_id=None, pid=None, reason="user"):
     if task_id:
         CANCELLED.add(task_id)
@@ -764,13 +1147,102 @@ def cancel_task(task_id=None, pid=None, reason="user"):
         pid = rec.get("pid")
     if pid is None and task_id:
         pid = TASKS.get(task_id)
+    # SIGSTOP 的进程只能通过 SIGCONT+SIGTERM 或直接 SIGKILL 清理
+    if rec and rec.get("status") == "paused" and rec.get("pgid"):
+        try:
+            os.killpg(rec["pgid"], signal.SIGCONT)
+        except OSError:
+            pass
     if pid:
         kill_task(pid, graceful=(reason == "user"))
     if rec:
         rec["cancelReason"] = reason
-        rec["status"] = "cancelled"
-        rec["cancelled"] = True
-        rec["finishedAt"] = time.time()
+        rec["cancelled"] = (reason == "user")
+        if reason == "user":
+            rec["status"] = "cancelled"
+            rec["finishedAt"] = time.time()
+        _wake(task_id)
+
+
+def _task_err(status, detail):
+    return {"ok": False, "status": status, "detail": detail, "error": str(detail)}
+
+
+def pause_task(task_id, reason="user"):
+    """挂起不杀：SIGSTOP 进程组 + 落 checkpoint，停止派发后续步骤。"""
+    with STATE_LOCK:
+        rec = TASK_RECORDS.get(task_id)
+        if not rec:
+            return _task_err("not_found", "任务不存在")
+        if rec.get("status") not in ("running", "resumed", "pending"):
+            return _task_err("invalid_state", "当前状态 %s 不可暂停" % rec.get("status"))
+        pgid = rec.get("pgid") or rec.get("pid")
+        if rec["status"] != "pending":
+            if not pgid or not _proc_alive(pgid):
+                return _task_err("unavailable", "进程已不存在，无法挂起")
+            try:
+                os.killpg(pgid, signal.SIGSTOP)
+            except OSError as e:
+                return _task_err("unavailable", "SIGSTOP 失败：%s" % e)
+        now = time.time()
+        rec["pausedAt"] = now
+        rec["pausedSince"] = now
+        rec["pauseReason"] = reason
+        rec["status"] = "paused"
+        cp = write_task_checkpoint(rec, {"reason": "pause", "pauseReason": reason})
+        _append_task_log(rec, "[linren-task] paused task=%s checkpoint=%s (process kept)\n" %
+                         (task_id, cp["checkpointId"] if cp else "none"))
+        _wake(task_id)
+        return {"ok": True, "status": "paused", "task": task_view(rec), "checkpoint": cp}
+
+
+def resume_task(task_id):
+    """续跑：进程存活则 SIGCONT；已终止则按 checkpoint 跳过已完成步骤恢复执行。"""
+    with STATE_LOCK:
+        restore_records_from_disk()
+        real_id = resolve_task_id(task_id)
+        if real_id:
+            task_id = real_id
+        rec = TASK_RECORDS.get(task_id)
+        if not rec:
+            return _task_err("not_found", "任务不存在（无 checkpoint 可恢复）")
+        if rec.get("status") == "paused":
+            pgid = rec.get("pgid") or rec.get("pid")
+            if pgid and _proc_alive(pgid):
+                try:
+                    os.killpg(pgid, signal.SIGCONT)
+                except OSError as e:
+                    return _task_err("unavailable", "SIGCONT 失败：%s" % e)
+            if rec.get("pausedSince"):
+                rec["pausedTotal"] = float(rec.get("pausedTotal") or 0.0) + max(0.0, time.time() - rec["pausedSince"])
+                rec["pausedSince"] = None
+            rec["status"] = "resumed"
+            rec["resumedAt"] = time.time()
+            cp = write_task_checkpoint(rec, {"reason": "resume", "mode": "continue"})
+            _append_task_log(rec, "[linren-task] resumed task=%s (SIGCONT, checkpoint=%s)\n" %
+                             (task_id, cp["checkpointId"] if cp else "none"))
+            _wake(task_id)
+            return {"ok": True, "status": "resumed", "task": task_view(rec),
+                    "checkpoint": cp, "replayed": False}
+        if rec.get("status") in ("killed", "failed", "cancelled", "timeout"):
+            cp = read_task_checkpoint(task_id, rec.get("logFile")) or {}
+            done = int(cp.get("completedSteps") or 0)
+            remaining = list(cp.get("commands") or [])[done:]
+            if not remaining:
+                return _task_err("unavailable", "进程已终止且 checkpoint 无剩余步骤，无法恢复执行（未伪造恢复）")
+            # 复用原日志文件，从 outputOffset 追加续写，不重复不丢失
+            new = start_background_task(
+                remaining,
+                clamp_timeout(rec.get("timeoutLimit"), BG_DEFAULT_TIMEOUT),
+                rec["sessionId"], completed_steps=done, resumed_from=task_id,
+                source_commands=cp.get("commands") or rec.get("sourceCommands"),
+                log_file=rec.get("logFile"),
+                output_offset=int(cp.get("outputOffset") or rec.get("outputOffset") or 0))
+            return {"ok": True, "status": "resumed", "replayed": True,
+                    "task": task_view(new), "resumedFrom": task_id, "skippedSteps": done,
+                    "checkpointId": cp.get("checkpointId"),
+                    "outputOffset": cp.get("outputOffset") or 0}
+        return _task_err("invalid_state", "当前状态 %s 无需续跑" % rec.get("status"))
 
 
 def task_view(rec, include_log=False, tail=200):
@@ -780,13 +1252,29 @@ def task_view(rec, include_log=False, tail=200):
     view = {
         "taskId": rec["taskId"], "sessionId": rec["sessionId"], "command": rec["command"],
         "background": rec["background"], "status": rec["status"],
-        "running": rec["status"] == "running", "pid": rec.get("pid"), "pgid": rec.get("pgid"),
+        "running": rec["status"] in ("running", "resumed"),
+        "pending": rec["status"] == "pending", "paused": rec["status"] == "paused",
+        "pausable": rec["status"] in ("running", "resumed", "pending"),
+        "resumable": rec["status"] in ("paused", "killed"),
+        "pid": rec.get("pid"), "pgid": rec.get("pgid"),
         "logFile": rec["logFile"], "phase": rec.get("phase", "unknown"),
         "startedAt": rec["startedAt"], "elapsedMs": elapsed,
+        "timeoutLimit": rec.get("timeoutLimit"),
         "exitCode": rec.get("exitCode"), "errorClass": rec.get("errorClass"),
         "cancelled": rec.get("cancelled", False), "timeout": rec.get("timeout", False),
         "stderrExcerpt": rec.get("stderrExcerpt", ""),
         "recovery": rec.get("recovery", []),
+        "commands": list(rec.get("commands") or []),
+        "totalSteps": len(rec.get("commands") or []),
+        "completedSteps": int(rec.get("completedSteps") or 0),
+        "activeStep": rec.get("activeStep"),
+        "pausedAt": rec.get("pausedAt"), "resumedAt": rec.get("resumedAt"),
+        "pauseReason": rec.get("pauseReason"), "killSignal": rec.get("killSignal"),
+        "checkpointId": rec.get("checkpointId"), "heartbeatAt": rec.get("heartbeatAt"),
+        "resumedFrom": rec.get("resumedFrom"),
+        "outputOffset": int(rec.get("outputOffset") or 0),
+        "checkpointAvailable": bool(read_task_checkpoint(rec["taskId"], rec.get("logFile"))),
+        "recovered": bool(rec.get("recovered")),
     }
     if include_log:
         try:
@@ -798,8 +1286,33 @@ def task_view(rec, include_log=False, tail=200):
     return view
 
 
-def start_background_task(cmd, timeout, session_id):
-    """立即启动后台进程并返回任务记录；等待与阶段轮询在独立线程执行。"""
+def _start_step(rec, idx):
+    """启动后台任务的第 idx 条命令（单命令任务与多步骤续跑共用）。"""
+    cmd = rec["commands"][idx]
+    sess = session_get(rec["sessionId"], create=True)
+    prefix = session_env_prefix(sess)
+    full = "{ " + prefix + "; }; " + prepare_command(cmd)
+    with open(rec["logFile"], "ab", buffering=0) as lf:
+        lf.write(("[linren-task] step %d/%d task=%s\n" %
+                  (idx + 1, len(rec["commands"]), rec["taskId"])).encode())
+        p = subprocess.Popen(
+            ["/bin/bash", "-lc", full],
+            cwd=str(ARGS.cwd), stdout=lf, stderr=subprocess.STDOUT,
+            stdin=subprocess.DEVNULL, start_new_session=True,
+        )
+    rec["pid"], rec["pgid"] = p.pid, p.pid
+    rec["activeStep"] = idx
+    TASKS[rec["taskId"]] = p.pid
+    return p
+
+
+def start_background_task(commands, timeout, session_id, completed_steps=0,
+                          resumed_from=None, source_commands=None,
+                          log_file=None, output_offset=0):
+    """启动后台任务并返回任务记录；支持 pending 排队、多步骤 checkpoint 与断点续跑。"""
+    if isinstance(commands, str):
+        commands = [commands]
+    commands = [str(c) for c in (commands or []) if str(c).strip()] or ["true"]
     task_id = uuid.uuid4().hex
     log_dir = Path("/root/.linren/tasks")
     try:
@@ -807,39 +1320,51 @@ def start_background_task(cmd, timeout, session_id):
     except OSError:
         log_dir = Path("/tmp/linren-tasks")
         log_dir.mkdir(parents=True, exist_ok=True)
-    log_file = str(log_dir / (task_id + ".log"))
+    if not log_file:
+        log_file = str(log_dir / (task_id + ".log"))
     sess = session_get(session_id, create=True)
-    prefix = session_env_prefix(sess)
-    full = "{ " + prefix + "; }; " + prepare_command(cmd)
     rec = {
-        "taskId": task_id, "sessionId": session_id, "command": cmd,
-        "background": True, "status": "running", "startedAt": time.time(),
+        "taskId": task_id, "sessionId": session_id,
+        "command": " && ".join(commands), "commands": commands,
+        "sourceCommands": list(source_commands or commands),
+        "background": True, "status": "pending", "startedAt": time.time(),
         "logFile": log_file, "phase": "starting", "pid": None, "pgid": None,
         "exitCode": None, "errorClass": None, "cancelled": False, "timeout": False,
         "stderrExcerpt": "", "recovery": [], "timeoutLimit": timeout,
+        "completedSteps": int(completed_steps), "activeStep": 0,
+        "resumedFrom": resumed_from, "pausedTotal": 0.0, "pausedSince": None,
+        "pausedAt": None, "resumedAt": None, "pauseReason": None,
+        "checkpointId": None, "heartbeatAt": None, "killSignal": None,
+        "outputOffset": int(output_offset or 0), "stdin": "", "recovered": False,
     }
     TASK_RECORDS[task_id] = rec
     TASKS[task_id] = -1
+    TASK_WAKE[task_id] = threading.Event()
     with STATE_LOCK:
         sess["tasks"].add(task_id)
-    try:
-        with open(log_file, "ab", buffering=0) as lf:
-            lf.write(("[linren-task] start task=%s\n" % task_id).encode())
-            p = subprocess.Popen(
-                ["/bin/bash", "-lc", full],
-                cwd=str(ARGS.cwd), stdout=lf, stderr=subprocess.STDOUT,
-                stdin=subprocess.DEVNULL, start_new_session=True,
-            )
-            rec["pid"], rec["pgid"] = p.pid, p.pid
-            TASKS[task_id] = p.pid
-    except Exception as e:  # noqa: BLE001
-        rec["status"] = "failed"
-        rec["exitCode"] = 1
-        rec["errorClass"] = "runtime_error"
-        rec["stderrExcerpt"] = str(e)[:600]
-        rec["finishedAt"] = time.time()
-        TASKS.pop(task_id, None)
-        return rec
+    _append_task_log(rec, "[linren-task] start task=%s steps=%d resumedFrom=%s\n" %
+                     (task_id, len(commands), resumed_from or "-"))
+    p = None
+    with STATE_LOCK:
+        if _active_bg_count() >= max_bg_concurrent():
+            PENDING_QUEUE.append(task_id)
+            rec["status"] = "pending"
+            _append_task_log(rec, "[linren-task] pending task=%s (concurrency limit %d)\n" %
+                             (task_id, max_bg_concurrent()))
+            write_task_checkpoint(rec, {"reason": "queued_pending"})
+        else:
+            rec["status"] = "running"
+            try:
+                p = _start_step(rec, 0)
+                write_task_checkpoint(rec, {"reason": "start"})
+            except Exception as e:  # noqa: BLE001
+                rec["status"] = "failed"
+                rec["exitCode"] = 1
+                rec["errorClass"] = "runtime_error"
+                rec["stderrExcerpt"] = str(e)[:600]
+                rec["finishedAt"] = time.time()
+                TASKS.pop(task_id, None)
+                return rec
     w = threading.Thread(target=_watch_background_task,
                          args=(rec, p, log_file, timeout), daemon=True)
     w.start()
@@ -848,20 +1373,41 @@ def start_background_task(cmd, timeout, session_id):
 
 def _watch_background_task(rec, p, log_file, timeout):
     task_id = rec["taskId"]
-    cmd = rec["command"]
+    idx = int(rec.get("activeStep") or 0)
+    last_hb = 0.0
     rc = None
     try:
         while True:
+            if rec["status"] == "pending":
+                _wait_signal(task_id, 0.2)
+                if _active_bg_count() < max_bg_concurrent() and PENDING_QUEUE and PENDING_QUEUE[0] == task_id:
+                    _dispatch_pending()
+                continue
+            if rec["status"] == "paused":
+                if time.time() - last_hb >= checkpoint_heartbeat():
+                    write_task_checkpoint(rec, {"reason": "paused_heartbeat"})
+                    last_hb = time.time()
+                _wait_signal(task_id, 0.2)
+                if rec["status"] not in ("paused", "cancelled") and p is None and idx < len(rec["commands"]):
+                    p = _start_step(rec, idx)
+                continue
+            if task_id in CANCELLED:
+                if p:
+                    kill_task(p.pid, graceful=False)
+                rc = 124
+                break
+            if p is None:
+                if idx >= len(rec["commands"]):
+                    rc = 0
+                    break
+                p = _start_step(rec, idx)
             try:
                 rc = p.wait(timeout=0.25)
-                break
             except subprocess.TimeoutExpired:
-                elapsed = time.time() - rec["startedAt"]
-                if task_id in CANCELLED:
-                    rc = 124
-                    rec["cancelled"] = True
-                    break
-                if elapsed > timeout:
+                if time.time() - last_hb >= checkpoint_heartbeat():
+                    write_task_checkpoint(rec, {"reason": "heartbeat"})
+                    last_hb = time.time()
+                if _effective_elapsed(rec) > timeout:
                     rec["timeout"] = True
                     cancel_task(task_id, pid=p.pid, reason="timeout")
                     rc = 124
@@ -872,28 +1418,60 @@ def _watch_background_task(rec, p, log_file, timeout):
                     tail = ""
                 phase = apt_phase(tail)
                 rec["phase"] = phase if phase != "unknown" else "running"
+                continue
+            TASKS.pop(task_id, None)
+            rec["pid"], rec["pgid"] = None, None
+            step_ok = (rc == 0 and not rec.get("cancelled") and not rec.get("timeout"))
+            if step_ok:
+                rec["completedSteps"] = int(rec.get("completedSteps") or 0) + 1
+            write_task_checkpoint(rec, {"reason": "step_complete" if step_ok else "step_failed",
+                                        "step": idx, "exitCode": rc})
+            last_hb = time.time()
+            if rc != 0 or rec.get("cancelled") or rec.get("timeout"):
+                break
+            idx += 1
+            if idx >= len(rec["commands"]):
+                break
+            rec["activeStep"] = idx
+            if rec.get("pauseRequested"):
+                rec["pauseRequested"] = False
+                pause_task(task_id, reason=str(rec.get("pauseReason") or "user"))
+                continue
+            p = None
     except Exception as e:  # noqa: BLE001
         rec["stderrExcerpt"] = str(e)[:600]
         rc = 1
-    if rc in (-9, -15, 124):
+    raw_rc = rc
+    if rc in (-9, -15):
+        rc = 137 if rc == -9 else 143
+    if rc == 124 and raw_rc not in (-9, -15):
         rc = 124
     try:
         tail = Path(log_file).read_text(errors="replace")[-8192:]
     except OSError:
         tail = ""
     end_phase = apt_phase(tail)
-    rec["phase"] = end_phase if end_phase != "unknown" else (
-        "cancelled" if rec["cancelled"] else ("timeout" if rec["timeout"] else "finished"))
     rec["exitCode"] = rc
     rec["errorClass"] = classify_error(rc, tail, timeout=rec["timeout"], cancelled=rec["cancelled"])
     rec["stderrExcerpt"] = "\n".join(l for l in tail.splitlines()
                                      if re.search(r"E:|Err:|error|failed|Permission denied", l, re.I))[-600:]
     rec["recovery"] = recovery_for({"errorClass": rec["errorClass"]})
-    rec["status"] = "cancelled" if rec["cancelled"] else ("timeout" if rec["timeout"] else
-                    ("done" if rc == 0 else "failed"))
+    killed_externally = raw_rc in (-9, -15, 137, 143) and not rec["cancelled"] and not rec["timeout"]
+    if killed_externally:
+        rec["status"] = "killed"
+        rec["killSignal"] = "SIGKILL" if raw_rc in (-9, 137) else "SIGTERM"
+        rec["phase"] = "killed"
+    else:
+        rec["status"] = "cancelled" if rec["cancelled"] else ("timeout" if rec["timeout"] else
+                        ("done" if rc == 0 else "failed"))
+        rec["phase"] = end_phase if end_phase != "unknown" else (
+            "cancelled" if rec["cancelled"] else ("timeout" if rec["timeout"] else "finished"))
     rec["finishedAt"] = time.time()
+    write_task_checkpoint(rec, {"reason": "finished", "status": rec["status"]})
     TASKS.pop(task_id, None)
     CANCELLED.discard(task_id)
+    TASK_WAKE.pop(task_id, None)
+    _dispatch_pending()
 
 
 # ---------------------------------------------------------------------------
@@ -1027,6 +1605,293 @@ def apt_recover():
 _EXT_MODULE = None
 
 
+# P0-3：启动时扫描磁盘 checkpoint，重建被系统回收的任务记录（幂等）
+try:
+    RESTORED_TASKS = restore_records_from_disk()
+except Exception:
+    RESTORED_TASKS = []
+
+
+# ---------------------------------------------------------------------------
+# v1.0.32：AI 主脑工具执行适配（独立会话状态、工作区 cwd、敏感环境变量过滤）
+# ---------------------------------------------------------------------------
+_AI_ENV_DROP_RE = re.compile(
+    r"(?i)(token|api[_-]?key|secret|pass(?:word|wd)?|credential|authorization|cookie|private[_-]?key)"
+)
+
+
+def _ai_scratch_dir(session_id):
+    """当前会话专属临时缓存区（不进入工作区列表，任务结束由后端清空）。"""
+    base = Path(os.environ.get("HUSK_LINREN_WORK") or "/root/.linren/work")
+    sid = re.sub(r"[^A-Za-z0-9_.-]", "_", str(session_id or "default"))[:64] or "default"
+    if sid == "default":
+        d = base.parent / "scratch"
+    else:
+        d = _ai_sessions_base(base) / sid / "scratch"
+    try:
+        d.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        pass
+    return d
+
+
+def _ai_safe_env(session_id=None):
+    """子进程环境变量过滤：不把令牌/密钥/凭证注入 AI 工具命令。
+
+    同时把 TMPDIR / LINREN_SCRATCH 指到会话专属缓存区：临时脚本、下载缓存、解包中间物
+    都落在这里，不在工作区里堆垃圾，指令结束自动清空。
+    """
+    out = {}
+    for k, v in os.environ.items():
+        if _AI_ENV_DROP_RE.search(k):
+            continue
+        out[k] = v
+    out.pop("HUSK_LINREN_TOKEN", None)
+    # 1.1.0：~/.linren/toolchain/bin 加入 AI 命令 PATH（linren-xrun 等工具即装即用）
+    try:
+        _lh = os.environ.get("LINREN_HOME") or os.environ.get("HUSK_LINREN_HOME") or "/root/.linren"
+        _tb = os.path.join(_lh, "toolchain", "bin")
+        _old_path = out.get("PATH") or "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+        _segs = [x for x in _old_path.split(":") if x]
+        if _tb not in _segs:
+            out["PATH"] = ":".join([_tb] + _segs)
+    except Exception:  # noqa: BLE001
+        pass
+    if session_id is not None:
+        try:
+            scratch = str(_ai_scratch_dir(session_id))
+            out["TMPDIR"] = scratch
+            out["TMP"] = scratch
+            out["TEMP"] = scratch
+            out["LINREN_SCRATCH"] = scratch
+        except Exception:  # noqa: BLE001
+            pass
+    return out
+
+
+def _ai_sessions_base(base):
+    env = os.environ.get("HUSK_LINREN_SESSIONS")
+    if env:
+        return Path(env)
+    return base.parent / "sessions"
+
+
+def _ai_workspace_cwd(session_id):
+    """AI 工具命令的工作目录固定为当前会话专属工作区（每个窗口独立文件夹，互不可读）。"""
+    base = Path(os.environ.get("HUSK_LINREN_WORK") or "/root/.linren/work")
+    sid = re.sub(r"[^A-Za-z0-9_.-]", "_", str(session_id or "default"))[:64] or "default"
+    if sid == "default":
+        root = base
+    else:
+        root = _ai_sessions_base(base) / sid / "work"
+        legacy = base / "sessions" / sid / "work"
+        if not root.exists() and legacy.is_dir():
+            try:
+                root.parent.mkdir(parents=True, exist_ok=True)
+                shutil.move(str(legacy), str(root))
+            except Exception:  # noqa: BLE001
+                pass
+    try:
+        root.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        try:
+            base.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            pass
+        root = base
+    return root
+
+
+_AI_LINREN_PATH_RE = re.compile(
+    r"(?:^|[\s'\"=:(,;<>|&/])(?:(?:/root|~|\$HOME|\$\{HOME\})/)?"
+    r"(?P<path>\.linren(?:/[^\s'\"`;|&<>()]*)?)")
+_AI_SESSIONS_WORD_RE = re.compile(r"(?:^|[\s'\"=(/\.])sessions(?:/(?P<sid>[A-Za-z0-9_.-]+))?(?=$|[\s'\")/;&|<>])")
+_AI_ALLOWED_LINREN_SUB = ("toolkits", "toolchain", "agent", "archive", "plugins", "plugins_staging")
+
+
+def _ai_sid_aliases(session_id):
+    """本会话 id 的等价写法（AI 执行会话状态用 ai_ 前缀，工作区目录用原 id）。"""
+    cur = re.sub(r"[^A-Za-z0-9_.-]", "_", str(session_id or "default"))[:64] or "default"
+    out = {cur}
+    if cur.startswith("ai_"):
+        out.add(cur[3:] or "default")
+    else:
+        out.add("ai_" + cur)
+    return cur, out
+
+
+def _ai_cmd_workspace_violation(cmd, session_id):
+    """检查 AI 命令是否试图访问其他会话/默认工作区（跨窗口隔离）；返回中文原因或 None。"""
+    cur, ok_sids = _ai_sid_aliases(session_id)
+    text = str(cmd or "")
+    for m in _AI_SESSIONS_WORD_RE.finditer(text):
+        sid = (m.group("sid") or "").strip()
+        if not sid or sid not in ok_sids:
+            return "禁止访问其他会话的工作区目录（sessions/）"
+    for m in _AI_LINREN_PATH_RE.finditer(text):
+        frag = m.group("path") or ""
+        rel = frag.split(".linren", 1)[-1].lstrip("/")
+        segs = [s for s in rel.split("/") if s not in ("", ".")]
+        if not segs:
+            # 直接引用 ~/.linren 目录本身（可列出所有会话目录）
+            return "禁止访问其他会话的工作区目录（仅可操作当前会话工作区）"
+        if "sessions" in segs:
+            i = segs.index("sessions")
+            other = segs[i + 1] if i + 1 < len(segs) else ""
+            if other not in ok_sids:
+                return "禁止访问其他会话的工作区目录（sessions/）"
+            continue
+        head = segs[0]
+        if head in ("work", "inbox", "preview"):
+            # 全局根（default 会话）；非 default 会话的文件在自己的 sessions/<sid>/ 下
+            if cur != "default":
+                return "禁止访问其他会话的工作区目录（仅可操作当前会话工作区）"
+            continue
+        if head in _AI_ALLOWED_LINREN_SUB:
+            continue
+        return "禁止访问工作区之外的 LinRen 内部目录"
+    return None
+
+
+def _ai_exec(cmd, timeout, task_id, session_id):
+    rid = "ai_" + str(task_id)
+    # 残留保险：没有任何在跑的进程却仍带取消标记（旧版本取消后未清理），说明是历史残留，直接清掉
+    if rid in CANCELLED and rid not in TASKS:
+        CANCELLED.discard(rid)
+    sid = "ai_" + (re.sub(r"[^A-Za-z0-9_.-]", "_", str(session_id or "default"))[:56] or "default")
+    bad = _ai_cmd_workspace_violation(cmd, session_id)
+    if bad:
+        return {"ok": False, "exitCode": 126, "errorClass": "policy_blocked", "blocked": True,
+                "timeout": False, "cancelled": False, "durationMs": 0, "sessionId": sid,
+                "stdout": "", "stderr": bad}
+    cwd = _ai_workspace_cwd(session_id)
+    # 关键：run_one -> wrap_command 会用会话状态里的 cwd 覆盖传入的 cwd（首次还会新建
+    # ~/.linren/sessions/ai_<sid> 空目录并 cd 进去），导致 exec 全部在空目录里跑、看不到
+    # 工作区文件（「工作区不可访问」的根因）。这里把执行会话的 cwd 直接钉到工作区；
+    # 每条命令开始时都重置，用户脚本里的 cd 不跨命令持久化。
+    try:
+        with STATE_LOCK:
+            sess = SESSIONS.get(sid)
+            if not isinstance(sess, dict):
+                sess = {"cwd": str(cwd), "env": {}, "tasks": set(),
+                        "workDir": str(cwd), "locked": False}
+                SESSIONS[sid] = sess
+            else:
+                sess["cwd"] = str(cwd)
+                sess["workDir"] = str(cwd)
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        _ai_scratch_dir(session_id)
+    except Exception:  # noqa: BLE001
+        pass
+    return run_one(cmd, timeout, task_id=rid, session_id=sid, cwd=str(cwd),
+                   env=_ai_safe_env(session_id))
+
+
+def _ai_cancel(task_id):
+    rid = "ai_" + str(task_id)
+    pid = TASKS.get(rid)
+    if not pid:
+        # 没有在执行的命令：不写取消标记。否则标记会残留到「继续」后的下一条命令，
+        # 导致 exec 一进来就返回 cancelled（表现为 exec 连续被取消）。
+        return
+    CANCELLED.add(rid)
+    try:
+        kill_task(pid, graceful=False)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _persist_ai_exec_outputs(body, data):
+    """R15-06：AI 工具调用（source=ai）的输出 >4KB 或失败时落盘，附摘要+指针。
+
+    不改 results 原有 stdout/stderr/exitCode（现有界面与 CLI 输出保持不变），
+    仅追加 results[i]["output"] = {summary, output_path, output_id, total_bytes, truncated}。
+    """
+    try:
+        if not isinstance(body, dict) or not isinstance(data, dict):
+            return data
+        if str(body.get("source") or "") != "ai":
+            return data
+        results = data.get("results")
+        if not isinstance(results, list) or not results:
+            return data
+        from core.config import Config
+        from core.context import guardrails
+        from core.tasks.task_store import TaskStore
+        from core.tasks.workspace import TaskWorkspace, build_summary
+        from core.tools.exec_adapter import format_exec_output
+
+        config = Config.load()
+        store = TaskStore(config)
+        workspace = TaskWorkspace(config, store)
+        raw_tid = (body.get("contextTaskId") or body.get("context_task_id")
+                   or body.get("sessionId") or "default")
+        tid = re.sub(r"[^A-Za-z0-9_-]", "_", str(raw_tid))[:64] or "default"
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", tid):
+            tid = "default"
+        good, _task, err = store.get(tid)
+        if not good:
+            if not err or err.get("code") != "NOT_FOUND":
+                return data
+            store.create("AI 工具输出", task_id=tid,
+                         meta={"kind": "main", "session_id": str(body.get("sessionId") or tid)})
+        inline_limit = guardrails.tool_output_limit(config)
+        for r in results:
+            if not isinstance(r, dict):
+                continue
+            stdout = "" if r.get("stdout") is None else str(r.get("stdout"))
+            stderr = "" if r.get("stderr") is None else str(r.get("stderr"))
+            try:
+                exit_code = int(r.get("exitCode", 0))
+            except (TypeError, ValueError):
+                exit_code = 1
+            output_bytes = len(stdout.encode("utf-8")) + len(stderr.encode("utf-8"))
+            size_exceeded = output_bytes > inline_limit
+            if not size_exceeded and exit_code == 0:
+                continue
+            try:
+                guardrails.check_tool_output(
+                    config, output_bytes, task_id=tid,
+                    trace_id=str(body.get("contextTraceId") or ""),
+                    reason="size_exceeded" if size_exceeded else "nonzero_exit")
+            except Exception:  # noqa: BLE001
+                pass
+            combined = format_exec_output(str(r.get("command") or ""), stdout, stderr, exit_code)
+            summary_ok = True
+            try:
+                summary = build_summary(combined, exit_code=exit_code)
+            except Exception:  # noqa: BLE001
+                summary = ""
+                summary_ok = False
+            metadata = {"exit_code": exit_code, "truncated": False,
+                        "command": str(r.get("command") or "")[:500]}
+            if summary_ok:
+                metadata["summary"] = summary
+            saved, ref, serr = workspace.save_output(
+                tid, content=combined, source="exec", metadata=metadata)
+            if not saved:
+                sys.stderr.write("[linren-agent] R15 save_output failed: %s\n"
+                                 % ((serr or {}).get("message")))
+                continue
+            r["output"] = {
+                "persisted": True,
+                "summary": ref.get("summary", ""),
+                "summary_available": bool(ref.get("summary_available", summary_ok)),
+                "output_path": ref.get("path"),
+                "output_id": ref.get("output_id"),
+                "total_bytes": int(ref.get("total_bytes") or len(combined.encode("utf-8"))),
+                "truncated": False,
+                "exit_code": exit_code,
+            }
+        data["contextTaskId"] = tid
+        return data
+    except Exception as e:  # noqa: BLE001
+        sys.stderr.write("[linren-agent] R15 persist exec output error: %s\n" % e)
+        return data
+
+
 def _ext_dispatch(handler, method, path, qs, body=None):
     global _EXT_MODULE
     try:
@@ -1057,7 +1922,7 @@ class Handler(BaseHTTPRequestHandler):
         origin = self.headers.get("Origin", "")
         if origin in ALLOWED_ORIGINS:
             self.send_header("Access-Control-Allow-Origin", origin)
-            self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Linren-Token, X-Linren-Session")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Linren-Token, X-Linren-Session, X-Linren-Upstream")
             self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
             self.send_header("Vary", "Origin")
 
@@ -1071,10 +1936,60 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _sse_keepalive_start(self):
+        """SSE 心跳：命令/工具长时间无输出时定期发注释帧，防止客户端读超时断开。"""
+        try:
+            self._sse_lock = threading.Lock()
+            self._sse_alive = True
+
+            def beat():
+                while getattr(self, "_sse_alive", False):
+                    time.sleep(10)
+                    if not getattr(self, "_sse_alive", False):
+                        break
+                    lock = getattr(self, "_sse_lock", None)
+                    try:
+                        if lock is not None:
+                            lock.acquire()
+                        self.wfile.write(b": ping\n\n")
+                        self.wfile.flush()
+                    except Exception:  # noqa: BLE001
+                        try:
+                            self._sse_alive = False
+                        except Exception:  # noqa: BLE001
+                            pass
+                        break
+                    finally:
+                        if lock is not None:
+                            try:
+                                lock.release()
+                            except Exception:  # noqa: BLE001
+                                pass
+
+            threading.Thread(target=beat, daemon=True, name="linren-sse-ping").start()
+        except Exception:  # noqa: BLE001
+            pass
+
     def _sse(self, event, data):
-        self.wfile.write(("event: %s\ndata: %s\n\n" %
-                          (event, json.dumps(data, ensure_ascii=False))).encode())
-        self.wfile.flush()
+        raw = ("event: %s\ndata: %s\n\n" %
+               (event, json.dumps(data, ensure_ascii=False))).encode()
+        lock = getattr(self, "_sse_lock", None)
+        if lock is not None:
+            lock.acquire()
+        try:
+            self.wfile.write(raw)
+            self.wfile.flush()
+            if event == "done":
+                try:
+                    self._sse_alive = False
+                except Exception:  # noqa: BLE001
+                    pass
+        finally:
+            if lock is not None:
+                try:
+                    lock.release()
+                except Exception:  # noqa: BLE001
+                    pass
 
     def _origin_ok(self):
         origin = self.headers.get("Origin", "")
@@ -1127,7 +2042,7 @@ class Handler(BaseHTTPRequestHandler):
                  ".css": "text/css", ".png": "image/png", ".svg": "image/svg+xml"}
         body = target.read_bytes()
         if target.suffix == ".html":
-            body = inject_frontend_token(body, self.headers.get("X-Linren-Token", ""))
+            body = inject_frontend_token(body, self.headers.get("X-Linren-Token", ""), rel)
         self.send_response(200)
         self.send_header("Content-Type", types.get(target.suffix, "application/octet-stream") + "; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
@@ -1142,7 +2057,59 @@ class Handler(BaseHTTPRequestHandler):
             return
         path = self.path.split("?", 1)[0]
         qs = urllib.parse.parse_qs(self.path.split("?", 1)[1] if "?" in self.path else "")
+        # 预览页内置第三方脚本（Tailwind Play CDN 本地副本）：离线可用，不依赖外网 CDN
+        if path == "/api/linren-vendor/tailwindcss.js":
+            try:
+                import linren_workspace as _ws_vendor
+                vp = _ws_vendor.tailwind_vendor_path()
+                if vp is not None and vp.is_file():
+                    body = vp.read_bytes()
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/javascript; charset=utf-8")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.send_header("Cache-Control", "public, max-age=86400")
+                    self._cors()
+                    self.end_headers()
+                    if getattr(self, "command", "GET") != "HEAD":
+                        self.wfile.write(body)
+                else:
+                    self._json({"ok": False, "error": "vendor missing"}, 404)
+            except Exception as e:  # noqa: BLE001
+                self._json({"ok": False, "error": str(e)}, 500)
+            return
+        # 预览静态目录：/api/preview/<预览目录>/<相对路径>，供原生预览 WebView 直接加载
+        # 页面及相对资源（css/js/图片）。只读、限制在 preview 根目录下，不走工作区鉴权
+        # （WebView 的资源请求不便附带自定义头）。
+        if path.startswith("/api/preview/"):
+            try:
+                # 每次请求独立加载工作区模块：不复用进程全局绑定，避免并发请求串会话；
+                # 预览目录名自带分区标识，按单一分区精确解析（allow_any_partition），不遍历其他会话。
+                import importlib.util as _ilu
+                _wp = os.path.join(os.path.dirname(os.path.abspath(__file__)), "linren_workspace.py")
+                _spec = _ilu.spec_from_file_location("linren_workspace_preview", _wp)
+                _ws_preview = _ilu.module_from_spec(_spec)
+                _spec.loader.exec_module(_ws_preview)
+                rest = path[len("/api/preview/"):]
+                seg_dir, _, sub = rest.partition("/")
+                _ws_preview.serve_preview_file(
+                    self, urllib.parse.unquote(seg_dir),
+                    urllib.parse.unquote(sub or "index.html"),
+                    inject_base=False, allow_any_partition=True)
+            except Exception as e:  # noqa: BLE001
+                self._json({"ok": False, "error": "preview failed: %s" % e}, 500)
+            return
         if _ext_dispatch(self, "GET", path, qs):   # v1.0.16 新增能力（默认关闭）
+            return
+        m_ai_task = re.fullmatch(r"/api/ai/task/([A-Za-z0-9_.-]{1,64})", path)
+        if m_ai_task:
+            if not self._authorized():
+                self._json({"ok": False, "error": "unauthorized"}, 401)
+                return
+            try:
+                import linren_ai_chat
+                linren_ai_chat.handle_task_status(self, m_ai_task.group(1))
+            except Exception as e:  # noqa: BLE001
+                self._json({"ok": False, "error": str(e)}, 500)
             return
         if path.startswith("/api/status"):
             self._json(status_payload())
@@ -1152,7 +2119,9 @@ class Handler(BaseHTTPRequestHandler):
                 self._json({"ok": False, "error": "unauthorized"}, 401)
                 return
             parts = [p for p in path.split("/") if p]
-            sid = (qs.get("sessionId") or ["default"])[0]
+            raw_sid = (self.headers.get("X-Linren-Session") or
+                       (qs.get("sessionId") or ["default"])[0])
+            sid = re.sub(r"[^A-Za-z0-9_.-]", "", str(raw_sid))[:64] or "default"
             if len(parts) == 2:
                 items = [task_view(r) for r in TASK_RECORDS.values()
                          if sid == "default" or r["sessionId"] == sid]
@@ -1169,6 +2138,11 @@ class Handler(BaseHTTPRequestHandler):
             if len(parts) == 4 and parts[3] == "log":
                 tail = int((qs.get("tail") or ["200"])[0])
                 self._json({"ok": True, "task": task_view(rec, include_log=True, tail=tail)})
+                return
+            if len(parts) == 4 and parts[3] == "checkpoint":
+                cp = read_task_checkpoint(tid, rec.get("logFile"))
+                self._json({"ok": True, "taskId": tid, "checkpoint": cp,
+                            "status": rec["status"], "task": task_view(rec)})
                 return
         if path == "/api/diag/locks":
             if not self._authorized():
@@ -1196,11 +2170,84 @@ class Handler(BaseHTTPRequestHandler):
         path = self.path.split("?", 1)[0]
         if _ext_dispatch(self, "POST", path, {}, body):   # v1.0.16 新增能力（默认关闭）
             return
+        if path == "/api/ai/chat":
+            self._ai_chat(body)
+            return
+        if path == "/api/ai/approve":
+            self._ai_approve(body)
+            return
+        if path == "/api/ai/answer":
+            self._ai_answer(body)
+            return
+        m_ai_stream = re.fullmatch(r"/api/ai/task/([A-Za-z0-9_.-]{1,64})/stream", path)
+        if m_ai_stream:
+            self._ai_task_stream(m_ai_stream.group(1), body)
+            return
+        m_ai_cancel = re.fullmatch(r"/api/ai/task/([A-Za-z0-9_.-]{1,64})/cancel", path)
+        if m_ai_cancel:
+            self._ai_task_cancel(m_ai_cancel.group(1), body)
+            return
+        m_ai_resume = re.fullmatch(r"/api/ai/task/([A-Za-z0-9_.-]{1,64})/resume", path)
+        if m_ai_resume:
+            self._ai_task_resume(m_ai_resume.group(1), body)
+            return
+        m_ai_tune = re.fullmatch(r"/api/ai/task/([A-Za-z0-9_.-]{1,64})/tune", path)
+        if m_ai_tune:
+            self._ai_task_tune(m_ai_tune.group(1), body)
+            return
         if path == "/api/exec":
             self._exec(body)
             return
         if path == "/api/cancel":
             self._cancel(body)
+            return
+        if path == "/api/tasks/checkpoint-policy":
+            if not self._authorized(body):
+                self._json({"ok": False, "error": "unauthorized"}, 401)
+                return
+            raw = body.get("heartbeatSec")
+            if raw is None:
+                self._json({"ok": True, "policy": dict(CHECKPOINT_POLICY),
+                            "heartbeatSec": checkpoint_heartbeat()})
+                return
+            try:
+                sec = min(CHECKPOINT_POLICY["max"], max(CHECKPOINT_POLICY["min"], float(raw)))
+            except (TypeError, ValueError):
+                self._json({"ok": False, "error": "heartbeatSec 需为数字",
+                            "errorClass": "protocol_error"}, 400)
+                return
+            CHECKPOINT_POLICY["heartbeatSec"] = sec
+            self._json({"ok": True, "policy": dict(CHECKPOINT_POLICY), "heartbeatSec": sec})
+            return
+        m = re.fullmatch(r"/api/tasks/([A-Za-z0-9_.-]+)/(pause|resume|checkpoint)", path)
+        if m:
+            if not self._authorized(body):
+                self._json({"ok": False, "error": "unauthorized"}, 401)
+                return
+            tid, action = m.group(1), m.group(2)
+            restore_records_from_disk()
+            real = resolve_task_id(tid)
+            if real:
+                tid = real
+            if action == "pause":
+                res = pause_task(tid, reason=str(body.get("reason") or "user"))
+            elif action == "resume":
+                res = resume_task(tid)
+            else:
+                rec = TASK_RECORDS.get(tid)
+                want_id = str(body.get("checkpointId") or "")
+                existing = read_task_checkpoint(tid, rec.get("logFile")) if rec else None
+                # P0-3：同一任务重复 checkpoint 幂等，沿用同一 checkpointId，不新建恢复点
+                if want_id and existing and existing.get("checkpointId") == want_id:
+                    cp, idem = existing, True
+                else:
+                    cp = write_task_checkpoint(rec, {"reason": str(body.get("reason") or "api")}) if rec else None
+                    idem = False
+                res = {"ok": bool(cp), "status": "ok" if cp else "not_found",
+                       "checkpoint": cp, "idempotent": idem,
+                       "heartbeatSec": checkpoint_heartbeat(),
+                       "task": task_view(rec) if rec else None}
+            self._json(res, 200 if res.get("ok") else (404 if res.get("status") == "not_found" else 400))
             return
         if path == "/api/probe":
             self._probe(body)
@@ -1213,8 +2260,7 @@ class Handler(BaseHTTPRequestHandler):
             self._json(obj, code)
             return
         if self.path.startswith("/v1/chat/completions"):
-            raw = json.dumps(body).encode() if body else b"{}"
-            self._proxy("/chat/completions", "POST", raw)
+            self._chat_completion(body)
             return
         self._json({"ok": False, "error": "unknown endpoint"}, 404)
 
@@ -1241,24 +2287,29 @@ class Handler(BaseHTTPRequestHandler):
         risky = dangerous(commands)
         if risky and not body.get("confirm"):
             self._json({"ok": False, "needsConfirm": True, "commands": risky,
-                        "error": "危险命令需要二次确认"}, 409)
+                        "allCommands": commands, "riskLevel": "L2",
+                        "error": "不可逆命令需要二次确认"}, 409)
             return
         stream = "stream=1" in self.path or "text/event-stream" in self.headers.get("Accept", "")
         if body.get("background"):
-            if len(commands) != 1:
-                self._json({"ok": False, "error": "background mode accepts exactly 1 command",
+            if not commands or len(commands) > limit:
+                self._json({"ok": False, "error": "background mode accepts 1..%d commands" % limit,
                             "field": "commands", "errorClass": "protocol_error"}, 400)
                 return
-            timeout = max(5, min(int(body.get("timeout", BG_DEFAULT_TIMEOUT)), 7200))
+            timeout = clamp_timeout(body.get("timeout"), BG_DEFAULT_TIMEOUT)
             with EXEC_LOCK:
-                rec = start_background_task(prepare_command(commands[0]), timeout, session_id)
-            self._json({"ok": rec["status"] == "done", "accepted": True,
+                rec = start_background_task(commands, timeout, session_id)
+            self._json({"ok": rec["status"] not in ("failed", "cancelled"),
+                        "accepted": True,
                         "taskId": rec["taskId"], "pid": rec["pid"], "pgid": rec["pgid"],
                         "logFile": rec["logFile"], "status": rec["status"],
+                        "pending": rec["status"] == "pending",
+                        "timeoutLimit": timeout, "totalSteps": len(rec["commands"]),
                         "phase": rec["phase"], "sessionId": session_id}, 202)
             return
-        timeout = max(1, min(int(body.get("timeout", DEFAULT_TIMEOUT)), 120))
+        timeout = clamp_timeout(body.get("timeout"), DEFAULT_TIMEOUT)  # 前后台统一上限 24h
         task_id = str(body.get("taskId") or uuid.uuid4())
+        prompt_prefix = str(body.get("prefix") or "$").strip()[:32] or "$"  # 命令框可编辑前缀，随执行元数据回显
 
         def emit(name, data):
             try:
@@ -1266,35 +2317,12 @@ class Handler(BaseHTTPRequestHandler):
             except (BrokenPipeError, ConnectionResetError, OSError):
                 pass
 
-        def blocked_result(cmd, blocker):
-            return {"command": cmd, "exitCode": blocker["exitCode"] or 1, "stdout": "",
-                    "stderr": "[依赖拦截] " + blocker["reason"] + "\n",
-                    "durationMs": 0, "timeout": False, "cancelled": False,
-                    "risk": "critical", "phase": "blocked",
-                    "stderrExcerpt": blocker["reason"], "errorClass": "dependency_blocked",
-                    "noMatch": False, "conditionFalse": False, "commandNotFound": False,
-                    "permissionDenied": False, "syntaxError": False, "runtimeError": True,
-                    "signal": None, "recovery": blocker["recovery"], "artifacts": []}
-
         def execute_all(on_start=None, on_stop=None):
-            results, blocked_by, fatal, stop_emitted = [], None, None, False
+            results = []
+            stop_emitted = False
             for idx, cmd in enumerate(commands):
                 if task_id in CANCELLED:
                     break
-                if fatal is not None:
-                    blocker = blocker_for(cmd, [fatal]) or {
-                        "reason": "前置关键步骤 #%d 未通过，阻止执行依赖后续步骤" % (fatal["index"] + 1),
-                        "blockedBy": fatal["index"], "blockedCommand": fatal["command"],
-                        "exitCode": fatal["exitCode"], "recovery": fatal["recovery"],
-                    }
-                    blk = dict(blocker, index=idx, command=cmd, errorClass="dependency_blocked")
-                    results.append(blocked_result(cmd, blk))
-                    if blocked_by is None:
-                        blocked_by = blk
-                    if on_stop and not stop_emitted:
-                        on_stop(fatal["index"], results[fatal["index"]], blk, True)
-                        stop_emitted = True
-                    continue
                 if on_start:
                     on_start(idx, cmd)
                 r = run_one(cmd, timeout, emit=emit if stream else None,
@@ -1302,18 +2330,16 @@ class Handler(BaseHTTPRequestHandler):
                 r["index"] = idx
                 results.append(r)
                 if not should_continue(cmd, r):
-                    fatal = {
-                        "index": idx, "command": cmd, "exitCode": r["exitCode"],
-                        "kind": failure_kind(cmd, r), "artifacts": r["artifacts"],
-                        "recovery": r["recovery"], "errorClass": r["errorClass"],
-                    }
-                    if on_stop:
-                        on_stop(idx, r, None, False)
-            return finish(results, len(commands), blocked_by, session_id)
+                    if on_stop and not stop_emitted:
+                        on_stop(idx, r, None, r.get("errorClass") == "system_fatal")
+                        stop_emitted = True
+                    break
+            return finish(results, len(commands), session_id)
 
         if not stream:
             with EXEC_LOCK:
                 data = execute_all()
+            data = _persist_ai_exec_outputs(body, data)
             self._json(data)
             return
 
@@ -1322,11 +2348,12 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self._cors()
         self.end_headers()
+        self._sse_keepalive_start()
         try:
-            self._sse("task", {"taskId": task_id, "sessionId": session_id})
+            self._sse("task", {"taskId": task_id, "sessionId": session_id, "prefix": prompt_prefix})
             with EXEC_LOCK:
                 data = execute_all(
-                    on_start=lambda i, c: self._sse("cmd", {"index": i, "command": c}),
+                    on_start=lambda i, c: self._sse("cmd", {"index": i, "command": c, "prefix": prompt_prefix}),
                     on_stop=lambda i, r, blk, is_blk: self._sse("stop", {
                         "index": i, "exitCode": r["exitCode"], "errorClass": r["errorClass"],
                         "blocked": r["errorClass"] == "system_fatal" or bool(blk),
@@ -1335,11 +2362,150 @@ class Handler(BaseHTTPRequestHandler):
                         "recovery": r["recovery"], "blockedBy": blk,
                     }),
                 )
+            data = _persist_ai_exec_outputs(body, data)
             self._sse("done", data)
         except (BrokenPipeError, ConnectionResetError, OSError):
             pid = TASKS.pop(task_id, None)
             if pid and pid > 0:
                 kill_task(pid)
+
+    # ---- v1.0.32 AI 主脑对话（SSE 工具循环 + 审批 + 检查点）----
+    def _ai_chat(self, body):
+        if not self._authorized(body):
+            self._json({"ok": False, "error": "unauthorized"}, 401)
+            return
+        base = self._proxy_base()
+        if base is None:
+            return
+        try:
+            import linren_ai_chat
+        except Exception as e:  # noqa: BLE001
+            self._json({"ok": False, "error": {"code": "DEPENDENCY_FAILED",
+                                               "message": "AI 对话模块不可用: %s" % e}}, 500)
+            return
+        try:
+            linren_ai_chat.handle_chat(
+                self, body, base=base, exec_fn=_ai_exec,
+                classify_fn=classify_risk_level, is_irreversible_fn=is_irreversible,
+                cancel_fn=_ai_cancel,
+                tool_context={"status_fn": status_payload, "recover_fn": apt_recover})
+        except Exception as e:  # noqa: BLE001
+            sys.stderr.write("[linren-agent] /api/ai/chat failed: %s\n" % e)
+            try:
+                self._json({"ok": False, "error": str(e)}, 500)
+            except Exception:  # noqa: BLE001
+                pass
+
+    def _ai_approve(self, body):
+        if not self._authorized(body):
+            self._json({"ok": False, "error": "unauthorized"}, 401)
+            return
+        base = self._proxy_base()
+        if base is None:
+            return
+        try:
+            import linren_ai_chat
+        except Exception as e:  # noqa: BLE001
+            self._json({"ok": False, "error": {"code": "DEPENDENCY_FAILED",
+                                               "message": "AI 对话模块不可用: %s" % e}}, 500)
+            return
+        try:
+            linren_ai_chat.handle_approve(
+                self, body, base=base, exec_fn=_ai_exec,
+                classify_fn=classify_risk_level, cancel_fn=_ai_cancel,
+                tool_context={"status_fn": status_payload, "recover_fn": apt_recover})
+        except Exception as e:  # noqa: BLE001
+            sys.stderr.write("[linren-agent] /api/ai/approve failed: %s\n" % e)
+            try:
+                self._json({"ok": False, "error": str(e)}, 500)
+            except Exception:  # noqa: BLE001
+                pass
+
+
+    def _ai_answer(self, body):
+        if not self._authorized(body):
+            self._json({"ok": False, "error": "unauthorized"}, 401)
+            return
+        base = self._proxy_base()
+        if base is None:
+            return
+        try:
+            import linren_ai_chat
+            linren_ai_chat.handle_answer(
+                self, body, base=base, exec_fn=_ai_exec,
+                classify_fn=classify_risk_level, cancel_fn=_ai_cancel,
+                tool_context=None,
+            )
+        except Exception as e:
+            sys.stderr.write("[linren-agent] /api/ai/answer failed: %s\n" % e)
+            try:
+                self._json({"ok": False, "error": {"code": "INTERNAL", "message": str(e)[:300]}}, 500)
+            except Exception:
+                pass
+
+    def _ai_task_stream(self, task_id, body):
+        """POST /api/ai/task/<id>/stream：切后台/断线后挂回任务事件流，从 since 续读。"""
+        if not self._authorized(body):
+            self._json({"ok": False, "error": "unauthorized"}, 401)
+            return
+        try:
+            import linren_ai_chat
+            linren_ai_chat.handle_task_stream(self, task_id, body)
+        except Exception as e:  # noqa: BLE001
+            sys.stderr.write("[linren-agent] /api/ai/task/stream failed: %s\n" % e)
+            try:
+                self._json({"ok": False, "error": str(e)}, 500)
+            except Exception:  # noqa: BLE001
+                pass
+
+    def _ai_task_cancel(self, task_id, body):
+        if not self._authorized(body):
+            self._json({"ok": False, "error": "unauthorized"}, 401)
+            return
+        try:
+            import linren_ai_chat
+            payload = dict(body) if isinstance(body, dict) else {}
+            payload["taskId"] = task_id
+            linren_ai_chat.handle_task_cancel(self, payload, cancel_fn=_ai_cancel)
+        except Exception as e:  # noqa: BLE001
+            self._json({"ok": False, "error": str(e)}, 500)
+
+    def _ai_task_resume(self, task_id, body):
+        """POST /api/ai/task/<id>/resume：从暂停/失败断点继续任务（SSE）。"""
+        if not self._authorized(body):
+            self._json({"ok": False, "error": "unauthorized"}, 401)
+            return
+        base = self._proxy_base()
+        if base is None:
+            return
+        payload = dict(body) if isinstance(body, dict) else {}
+        payload["taskId"] = task_id
+        try:
+            import linren_ai_chat
+            linren_ai_chat.handle_task_resume(
+                self, task_id, payload, base=base, exec_fn=_ai_exec,
+                classify_fn=classify_risk_level, cancel_fn=_ai_cancel,
+                tool_context=None,
+            )
+        except Exception as e:  # noqa: BLE001
+            sys.stderr.write("[linren-agent] /api/ai/task/resume failed: %s\n" % e)
+            try:
+                self._json({"ok": False, "error": {"code": "INTERNAL", "message": str(e)[:300]}}, 500)
+            except Exception:  # noqa: BLE001
+                pass
+
+    def _ai_task_tune(self, task_id, body):
+        """POST /api/ai/task/<id>/tune：热调整运行中任务的上限/预算/策略。"""
+        if not self._authorized(body):
+            self._json({"ok": False, "error": "unauthorized"}, 401)
+            return
+        try:
+            import linren_ai_chat
+            payload = dict(body) if isinstance(body, dict) else {}
+            payload["taskId"] = task_id
+            linren_ai_chat.handle_task_tune(self, payload)
+        except Exception as e:  # noqa: BLE001
+            self._json({"ok": False, "error": {"code": "INTERNAL", "message": str(e)[:300]}}, 500)
 
     def _probe(self, body):
         if not self._authorized(body):
@@ -1374,15 +2540,148 @@ class Handler(BaseHTTPRequestHandler):
         cancel_task(tid, reason="user")
         self._json({"ok": True, "cancelled": tid})
 
-    def _proxy(self, suffix, method, raw):
-        url = UPSTREAM + suffix
+    def _chat_completion(self, body):
+        """R15：所有模型请求的上下文只经 ContextBuilder.build 组装后转发上游。"""
+        try:
+            from core.config import Config
+            from core.context.runtime import (
+                prepare_chat_request, record_chat_turn, record_model_response,
+            )
+        except Exception as e:  # noqa: BLE001
+            self._json({"ok": False, "error": {
+                "code": "DEPENDENCY_FAILED", "message": "R15 上下文模块不可用: %s" % e,
+                "retryable": False, "details": {}}}, 500)
+            return
+        try:
+            config = Config.load()
+            good, prepared, err = prepare_chat_request(config, body if isinstance(body, dict) else {})
+        except Exception as e:  # noqa: BLE001
+            self._json({"ok": False, "error": {
+                "code": "IO_FAILED", "message": str(e), "retryable": False, "details": {}}}, 500)
+            return
+        if not good:
+            code = (err or {}).get("code")
+            status = {"INVALID_ARGUMENT": 400, "NOT_FOUND": 404,
+                      "BUDGET_EXCEEDED": 413, "CONFLICT": 409}.get(code, 500)
+            self._json({"ok": False, "error": err, "errorCode": code,
+                        "message": (err or {}).get("message", "context build failed")}, status)
+            return
+        upstream_body = {k: v for k, v in (body or {}).items() if k != "linren"}
+        upstream_body["messages"] = prepared["messages"]
+        raw = json.dumps(upstream_body, ensure_ascii=False).encode("utf-8")
+        base = self._proxy_base()
+        if base is None:
+            return
+        url = base + "/chat/completions"
         headers = {"Content-Type": "application/json"}
         if self.headers.get("Authorization"):
+            headers["Authorization"] = self.headers["Authorization"]
+        req = urllib.request.Request(url, data=raw, headers=headers, method="POST")
+        try:
+            with urllib.request.urlopen(req, timeout=120) as res:
+                status = res.status
+                ctype = res.headers.get("Content-Type", "application/json")
+                payload = res.read()
+        except urllib.error.HTTPError as e:
+            try:
+                err_body = e.read()
+            except Exception:  # noqa: BLE001
+                err_body = b""
+            self.send_response(e.code)
+            self.send_header("Content-Type", e.headers.get("Content-Type", "application/json")
+                             if e.headers else "application/json")
+            self.send_header("Cache-Control", "no-store")
+            self._cors()
+            self.end_headers()
+            try:
+                self.wfile.write(err_body or json.dumps({"error": "upstream %s" % e.code}).encode("utf-8"))
+            except Exception:  # noqa: BLE001
+                pass
+            return
+        except Exception as e:  # noqa: BLE001
+            self._json({"ok": False, "error": {
+                "code": "DEPENDENCY_FAILED", "message": str(e), "retryable": True,
+                "details": {"stage": "upstream"}}}, 502)
+            return
+        try:
+            # R16-02：记录缓存命中统计（usage 缺失时按静态前缀复用估算，不阻塞响应）
+            record_model_response(config, prepared, payload)
+        except Exception as e:  # noqa: BLE001
+            sys.stderr.write("[linren-agent] R16 cache stats record failed: %s\n" % e)
+        if prepared.get("kind") == "main":
+            try:
+                content = ""
+                try:
+                    obj = json.loads(payload.decode("utf-8"))
+                    choice = (obj.get("choices") or [{}])[0] or {}
+                    msg = choice.get("message") or {}
+                    content = msg.get("content") or ""
+                except Exception:  # noqa: BLE001
+                    content = ""
+                if content:
+                    rg, _rp, rerr = record_chat_turn(
+                        config, prepared["task_id"], prepared["user_input"],
+                        str(content), kind="main")
+                    if not rg:
+                        sys.stderr.write("[linren-agent] R15 record_chat_turn failed: %s\n"
+                                         % (rerr or {}).get("message"))
+            except Exception as e:  # noqa: BLE001
+                sys.stderr.write("[linren-agent] R15 record_chat_turn exception: %s\n" % e)
+        self.send_response(status)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(payload)))
+        self.send_header("Cache-Control", "no-store")
+        self._cors()
+        self.end_headers()
+        try:
+            self.wfile.write(payload)
+        except (BrokenPipeError, ConnectionResetError, OSError):
+            pass
+
+    def _proxy_base(self):
+        """返回本次代理使用的上游 base。
+
+        默认使用环境变量 LINREN_UPSTREAM（DeepSeek）。前端 AI 面板允许用户填写自己的
+        Base URL（硅基流动/OpenAI/自定义 OpenAI 兼容端点），通过 X-Linren-Upstream
+        请求头逐请求指定。该能力等于把本机 loopback agent 变成带令牌的受控代理，因此：
+          * 自定义上游必须通过 X-Linren-Token 鉴权（默认上游维持历史行为，不额外收紧）；
+          * 只允许 http/https、必须有主机名、禁止 URL 内嵌凭据（"@"）与空白/控制字符；
+          * 丢弃 query/fragment；用户误填完整 /chat/completions、/models 端点时剥掉后缀。
+        校验失败时已直接写出错误响应，调用方应返回 None。
+        """
+        raw_base = (self.headers.get("X-Linren-Upstream") or "").strip()
+        if not raw_base:
+            return UPSTREAM
+        if not self._authorized():
+            self._json({"ok": False, "error": "unauthorized: custom upstream requires X-Linren-Token"}, 401)
+            return None
+        if len(raw_base) > 300 or any(ch in raw_base for ch in ("\r", "\n", " ", "\t", "@")):
+            self._json({"ok": False, "error": "invalid upstream base url"}, 400)
+            return None
+        try:
+            parts = urllib.parse.urlsplit(raw_base)
+        except ValueError:
+            self._json({"ok": False, "error": "invalid upstream base url"}, 400)
+            return None
+        if parts.scheme not in ("http", "https") or not parts.hostname:
+            self._json({"ok": False, "error": "upstream base must be an absolute http(s) url"}, 400)
+            return None
+        path = re.sub(r"/(?:chat/completions|models)/?$", "", parts.path or "")
+        return urllib.parse.urlunsplit((parts.scheme, parts.netloc, path.rstrip("/"), "", ""))
+
+    def _proxy(self, suffix, method, raw):
+        base = self._proxy_base()
+        if base is None:
+            return
+        url = base + suffix
+        headers = {"Content-Type": "application/json"}
+        if self.headers.get("Authorization"):
+            # 透传用户在面板填写的服务商 Bearer Key（默认上游时为环境/页面注入的 DeepSeek Key）
             headers["Authorization"] = self.headers["Authorization"]
         req = urllib.request.Request(url, data=raw if method == "POST" else None,
                                      headers=headers, method=method)
         try:
-            with urllib.request.urlopen(req, timeout=60) as res:
+            with urllib.request.urlopen(req, timeout=120) as res:
                 self.send_response(res.status)
                 self.send_header("Content-Type", res.headers.get("Content-Type", "application/json"))
                 self.send_header("Cache-Control", "no-store")
@@ -1395,7 +2694,20 @@ class Handler(BaseHTTPRequestHandler):
                     self.wfile.write(chunk)
                     self.wfile.flush()
         except urllib.error.HTTPError as e:
-            self._json({"error": "upstream %s" % e.code}, e.code)
+            # 原样回传服务商错误体，便于面板展示真实失败原因（Key/模型/余额等）
+            try:
+                err_body = e.read()
+            except Exception:  # noqa: BLE001
+                err_body = b""
+            self.send_response(e.code)
+            self.send_header("Content-Type", e.headers.get("Content-Type", "application/json") if e.headers else "application/json")
+            self.send_header("Cache-Control", "no-store")
+            self._cors()
+            self.end_headers()
+            try:
+                self.wfile.write(err_body or json.dumps({"error": "upstream %s" % e.code}).encode("utf-8"))
+            except Exception:  # noqa: BLE001
+                pass
         except Exception as e:  # noqa: BLE001
             self._json({"error": str(e)}, 502)
 
@@ -1412,6 +2724,12 @@ def main():
     if ARGS.bind not in ("127.0.0.1", "::1", "localhost"):
         print("[linren-agent] refusing non-loopback bind: %s" % ARGS.bind, file=sys.stderr)
         sys.exit(2)
+    # AI 工程工具包后台巡检：超过 12 小时未使用的下载依赖自动打包归档
+    try:
+        import linren_toolkits
+        linren_toolkits.start_background_sweeper()
+    except Exception as _e:  # noqa: BLE001
+        print("[linren-agent] toolkits sweeper disabled: %s" % _e, file=sys.stderr)
     srv = ThreadingHTTPServer((ARGS.bind, ARGS.port), Handler)
     print("[linren-agent] %s:%s web=%s token=%s upstream=%s allowed_origins=%s maxCommands=%d"
           % (ARGS.bind, ARGS.port, ARGS.web,

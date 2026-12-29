@@ -1,5 +1,6 @@
-LinRen Terminal
-Copyright 2026 linren
+LinRen Terminal (LinRen 终端)
+Copyright 2026 linren & WorkBuddy
+Co-created by linren and WorkBuddy.
 
 This product includes software developed by third parties. The notices
 below are reproduced as required by their licenses. Full license texts
@@ -147,3 +148,18 @@ Trademarks
   names appearing in the UI refer to services of their respective owners.
   This project is not affiliated with, endorsed by, or sponsored by any of
   them, and no trademark license is granted by the Apache License 2.0.
+
+PRoot / talloc (GPL-2.0 / LGPL-3.0)
+  The APK bundles libproot.so, libproot-loader.so and libproot-loader32.so
+  built from unmodified Termux PRoot source (GPL-2.0), with talloc 2.4.3
+  statically linked (LGPL-3.0). Attribution, build commits and source offer
+  are in LICENSES/PRoot-NOTICE.txt; full license texts are at
+  LICENSES/GPL-2.0.txt and LICENSES/LGPL-3.0.txt. Corresponding source:
+  https://github.com/termux/proot (commits in PRoot-NOTICE.txt) and
+  https://www.samba.org/ftp/talloc/ .
+
+Maven / AndroidX / Kotlin runtime libraries
+  The APK includes Apache-2.0 / MIT licensed libraries (Kotlin, AndroidX
+  Compose, OkHttp, kotlinx, Jsoup, Apache Commons Compress, AG-UI Kotlin,
+  markdown renderer, highlights, SnakeYAML and transitive dependencies).
+  The component-by-component inventory is in THIRD_PARTY_NOTICES.md §4.

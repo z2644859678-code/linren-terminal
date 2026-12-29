@@ -1,0 +1,4 @@
+{"type":"send","requestId":"7XsR5TGmkyzLxvmK","id":"fixture","trigger":"submit-message","messages":[{"id":"u","role":"user","parts":[{"type":"text","text":"hello"}]}],"headers":{},"body":{}}
+{"type":"text-start","id":"part"}
+{"type":"text-delta","id":"part","delta":"Hello"}
+{"type":"text-end","id":"part"}

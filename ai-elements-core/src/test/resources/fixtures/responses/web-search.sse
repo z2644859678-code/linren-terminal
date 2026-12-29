@@ -1,0 +1,17 @@
+event: response.output_item.added
+data: {"type":"response.output_item.added","sequence_number":4,"output_index":1,"item":{"id":"ws_00a60507bf41223d0068c9d30021d081a0962d80d50c12e317","type":"web_search_call","status":"in_progress"}}
+
+event: response.web_search_call.in_progress
+data: {"type":"response.web_search_call.in_progress","sequence_number":5,"output_index":1,"item_id":"ws_00a60507bf41223d0068c9d30021d081a0962d80d50c12e317"}
+
+event: response.web_search_call.searching
+data: {"type":"response.web_search_call.searching","sequence_number":6,"output_index":1,"item_id":"ws_00a60507bf41223d0068c9d30021d081a0962d80d50c12e317"}
+
+event: response.web_search_call.completed
+data: {"type":"response.web_search_call.completed","sequence_number":7,"output_index":1,"item_id":"ws_00a60507bf41223d0068c9d30021d081a0962d80d50c12e317"}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","sequence_number":8,"output_index":1,"item":{"id":"ws_00a60507bf41223d0068c9d30021d081a0962d80d50c12e317","type":"web_search_call","status":"completed","action":{"type":"search","query":"weather: San Francisco, CA","sources":[{"type":"api","name":"oai-weather"}]}}}
+
+event: response.completed
+data: {"type":"response.completed","sequence_number":60,"response":{"usage":{"input_tokens":9463,"input_tokens_details":{"cached_tokens":8320},"output_tokens":582,"output_tokens_details":{"reasoning_tokens":512},"total_tokens":10045}}}

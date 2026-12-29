@@ -1,0 +1,180 @@
+data: {"type":"start"}
+
+data: {"type":"start-step"}
+
+data: {"type":"tool-input-start","toolCallId":"pyd_ai_a651fe5a978d4dd1b9661d1b2664bc1c","toolName":"confirm_booking"}
+
+data: {"type":"tool-input-delta","toolCallId":"pyd_ai_a651fe5a978d4dd1b9661d1b2664bc1c","inputTextDelta":"{}"}
+
+data: {"type":"tool-input-available","toolCallId":"pyd_ai_a651fe5a978d4dd1b9661d1b2664bc1c","toolName":"confirm_booking","input":{}}
+
+data: {"type":"tool-output-available","toolCallId":"pyd_ai_a651fe5a978d4dd1b9661d1b2664bc1c","output":"Booked a deluxe room at Hotel Lumen for Jane, checking in 2026-10-01. (Demo only.)"}
+
+data: {"type":"finish-step"}
+
+data: {"type":"start-step"}
+
+data: {"type":"text-start","id":"a73a844f-023d-4aaf-bc2a-c3c943d79417"}
+
+data: {"type":"text-delta","delta":"## Agent run","id":"a73a844f-023d-4aaf-bc2a-c3c943d79417"}
+
+data: {"type":"text-delta","delta":" complete\n\nT","id":"a73a844f-023d-4aaf-bc2a-c3c943d79417"}
+
+data: {"type":"text-delta","delta":"he request w","id":"a73a844f-023d-4aaf-bc2a-c3c943d79417"}
+
+data: {"type":"text-delta","delta":"ent **app → ","id":"a73a844f-023d-4aaf-bc2a-c3c943d79417"}
+
+data: {"type":"text-delta","delta":"agent server","id":"a73a844f-023d-4aaf-bc2a-c3c943d79417"}
+
+data: {"type":"text-delta","delta":" → PydanticA","id":"a73a844f-023d-4aaf-bc2a-c3c943d79417"}
+
+data: {"type":"text-delta","delta":"I agent → to","id":"a73a844f-023d-4aaf-bc2a-c3c943d79417"}
+
+data: {"type":"text-delta","delta":"ol → model**","id":"a73a844f-023d-4aaf-bc2a-c3c943d79417"}
+
+data: {"type":"text-delta","delta":" and\nback as","id":"a73a844f-023d-4aaf-bc2a-c3c943d79417"}
+
+data: {"type":"text-delta","delta":" a UI Messag","id":"a73a844f-023d-4aaf-bc2a-c3c943d79417"}
+
+data: {"type":"text-delta","delta":"e Stream. Th","id":"a73a844f-023d-4aaf-bc2a-c3c943d79417"}
+
+data: {"type":"text-delta","delta":"e tool repor","id":"a73a844f-023d-4aaf-bc2a-c3c943d79417"}
+
+data: {"type":"text-delta","delta":"ted: `Booked","id":"a73a844f-023d-4aaf-bc2a-c3c943d79417"}
+
+data: {"type":"text-delta","delta":" a deluxe ro","id":"a73a844f-023d-4aaf-bc2a-c3c943d79417"}
+
+data: {"type":"text-delta","delta":"om at Hotel ","id":"a73a844f-023d-4aaf-bc2a-c3c943d79417"}
+
+data: {"type":"text-delta","delta":"Lumen for Ja","id":"a73a844f-023d-4aaf-bc2a-c3c943d79417"}
+
+data: {"type":"text-delta","delta":"ne, checking","id":"a73a844f-023d-4aaf-bc2a-c3c943d79417"}
+
+data: {"type":"text-delta","delta":" in 2026-10-","id":"a73a844f-023d-4aaf-bc2a-c3c943d79417"}
+
+data: {"type":"text-delta","delta":"01. (Demo on","id":"a73a844f-023d-4aaf-bc2a-c3c943d79417"}
+
+data: {"type":"text-delta","delta":"ly`.\n\n| Stag","id":"a73a844f-023d-4aaf-bc2a-c3c943d79417"}
+
+data: {"type":"text-delta","delta":"e | Protocol","id":"a73a844f-023d-4aaf-bc2a-c3c943d79417"}
+
+data: {"type":"text-delta","delta":" |\n|---|---|","id":"a73a844f-023d-4aaf-bc2a-c3c943d79417"}
+
+data: {"type":"text-delta","delta":"\n| App → ser","id":"a73a844f-023d-4aaf-bc2a-c3c943d79417"}
+
+data: {"type":"text-delta","delta":"ver | `POST ","id":"a73a844f-023d-4aaf-bc2a-c3c943d79417"}
+
+data: {"type":"text-delta","delta":"/api/chat` (","id":"a73a844f-023d-4aaf-bc2a-c3c943d79417"}
+
+data: {"type":"text-delta","delta":"AI SDK `UIMe","id":"a73a844f-023d-4aaf-bc2a-c3c943d79417"}
+
+data: {"type":"text-delta","delta":"ssage[]`) |\n","id":"a73a844f-023d-4aaf-bc2a-c3c943d79417"}
+
+data: {"type":"text-delta","delta":"| Server → a","id":"a73a844f-023d-4aaf-bc2a-c3c943d79417"}
+
+data: {"type":"text-delta","delta":"pp | SSE UI ","id":"a73a844f-023d-4aaf-bc2a-c3c943d79417"}
+
+data: {"type":"text-delta","delta":"Message Stre","id":"a73a844f-023d-4aaf-bc2a-c3c943d79417"}
+
+data: {"type":"text-delta","delta":"am v1 |\n| Ag","id":"a73a844f-023d-4aaf-bc2a-c3c943d79417"}
+
+data: {"type":"text-delta","delta":"ent → tools ","id":"a73a844f-023d-4aaf-bc2a-c3c943d79417"}
+
+data: {"type":"text-delta","delta":"| PydanticAI","id":"a73a844f-023d-4aaf-bc2a-c3c943d79417"}
+
+data: {"type":"text-delta","delta":" function to","id":"a73a844f-023d-4aaf-bc2a-c3c943d79417"}
+
+data: {"type":"text-delta","delta":"ols |\n\n```me","id":"a73a844f-023d-4aaf-bc2a-c3c943d79417"}
+
+data: {"type":"text-delta","delta":"rmaid\nsequen","id":"a73a844f-023d-4aaf-bc2a-c3c943d79417"}
+
+data: {"type":"text-delta","delta":"ceDiagram\n  ","id":"a73a844f-023d-4aaf-bc2a-c3c943d79417"}
+
+data: {"type":"text-delta","delta":"  participan","id":"a73a844f-023d-4aaf-bc2a-c3c943d79417"}
+
+data: {"type":"text-delta","delta":"t App as And","id":"a73a844f-023d-4aaf-bc2a-c3c943d79417"}
+
+data: {"type":"text-delta","delta":"roid app\n   ","id":"a73a844f-023d-4aaf-bc2a-c3c943d79417"}
+
+data: {"type":"text-delta","delta":" participant","id":"a73a844f-023d-4aaf-bc2a-c3c943d79417"}
+
+data: {"type":"text-delta","delta":" S as Agent ","id":"a73a844f-023d-4aaf-bc2a-c3c943d79417"}
+
+data: {"type":"text-delta","delta":"server\n    p","id":"a73a844f-023d-4aaf-bc2a-c3c943d79417"}
+
+data: {"type":"text-delta","delta":"articipant A","id":"a73a844f-023d-4aaf-bc2a-c3c943d79417"}
+
+data: {"type":"text-delta","delta":" as Pydantic","id":"a73a844f-023d-4aaf-bc2a-c3c943d79417"}
+
+data: {"type":"text-delta","delta":"AI agent\n   ","id":"a73a844f-023d-4aaf-bc2a-c3c943d79417"}
+
+data: {"type":"text-delta","delta":" participant","id":"a73a844f-023d-4aaf-bc2a-c3c943d79417"}
+
+data: {"type":"text-delta","delta":" T as get_cu","id":"a73a844f-023d-4aaf-bc2a-c3c943d79417"}
+
+data: {"type":"text-delta","delta":"rrent_time\n ","id":"a73a844f-023d-4aaf-bc2a-c3c943d79417"}
+
+data: {"type":"text-delta","delta":"   App->>S: ","id":"a73a844f-023d-4aaf-bc2a-c3c943d79417"}
+
+data: {"type":"text-delta","delta":"POST /api/ch","id":"a73a844f-023d-4aaf-bc2a-c3c943d79417"}
+
+data: {"type":"text-delta","delta":"at\n    S->>A","id":"a73a844f-023d-4aaf-bc2a-c3c943d79417"}
+
+data: {"type":"text-delta","delta":": run(messag","id":"a73a844f-023d-4aaf-bc2a-c3c943d79417"}
+
+data: {"type":"text-delta","delta":"es)\n    A->>","id":"a73a844f-023d-4aaf-bc2a-c3c943d79417"}
+
+data: {"type":"text-delta","delta":"T: call()\n  ","id":"a73a844f-023d-4aaf-bc2a-c3c943d79417"}
+
+data: {"type":"text-delta","delta":"  T-->>A: Bo","id":"a73a844f-023d-4aaf-bc2a-c3c943d79417"}
+
+data: {"type":"text-delta","delta":"oked a delux","id":"a73a844f-023d-4aaf-bc2a-c3c943d79417"}
+
+data: {"type":"text-delta","delta":"e room at Ho","id":"a73a844f-023d-4aaf-bc2a-c3c943d79417"}
+
+data: {"type":"text-delta","delta":"tel Lumen fo","id":"a73a844f-023d-4aaf-bc2a-c3c943d79417"}
+
+data: {"type":"text-delta","delta":"r Jane, chec","id":"a73a844f-023d-4aaf-bc2a-c3c943d79417"}
+
+data: {"type":"text-delta","delta":"king in 2026","id":"a73a844f-023d-4aaf-bc2a-c3c943d79417"}
+
+data: {"type":"text-delta","delta":"-10-01. (Dem","id":"a73a844f-023d-4aaf-bc2a-c3c943d79417"}
+
+data: {"type":"text-delta","delta":"o only\n    A","id":"a73a844f-023d-4aaf-bc2a-c3c943d79417"}
+
+data: {"type":"text-delta","delta":"-->>S: text ","id":"a73a844f-023d-4aaf-bc2a-c3c943d79417"}
+
+data: {"type":"text-delta","delta":"deltas\n    S","id":"a73a844f-023d-4aaf-bc2a-c3c943d79417"}
+
+data: {"type":"text-delta","delta":"-->>App: SSE","id":"a73a844f-023d-4aaf-bc2a-c3c943d79417"}
+
+data: {"type":"text-delta","delta":" text-delta\n","id":"a73a844f-023d-4aaf-bc2a-c3c943d79417"}
+
+data: {"type":"text-delta","delta":"```\n\n```kotl","id":"a73a844f-023d-4aaf-bc2a-c3c943d79417"}
+
+data: {"type":"text-delta","delta":"in\nval contr","id":"a73a844f-023d-4aaf-bc2a-c3c943d79417"}
+
+data: {"type":"text-delta","delta":"oller = Chat","id":"a73a844f-023d-4aaf-bc2a-c3c943d79417"}
+
+data: {"type":"text-delta","delta":"Controller(b","id":"a73a844f-023d-4aaf-bc2a-c3c943d79417"}
+
+data: {"type":"text-delta","delta":"ackend)\ncont","id":"a73a844f-023d-4aaf-bc2a-c3c943d79417"}
+
+data: {"type":"text-delta","delta":"roller.send(","id":"a73a844f-023d-4aaf-bc2a-c3c943d79417"}
+
+data: {"type":"text-delta","delta":"\"Hello\")\n```","id":"a73a844f-023d-4aaf-bc2a-c3c943d79417"}
+
+data: {"type":"text-delta","delta":"\n","id":"a73a844f-023d-4aaf-bc2a-c3c943d79417"}
+
+data: {"type":"text-end","id":"a73a844f-023d-4aaf-bc2a-c3c943d79417"}
+
+data: {"type":"message-metadata","messageMetadata":{"usage":{"inputTokens":100,"outputTokens":187}}}
+
+data: {"type":"message-metadata","messageMetadata":{"pydantic_ai":{"timestamp":"2026-12-04T14:47:23.843541Z"}}}
+
+data: {"type":"finish-step"}
+
+data: {"type":"finish"}
+
+data: [DONE]
+

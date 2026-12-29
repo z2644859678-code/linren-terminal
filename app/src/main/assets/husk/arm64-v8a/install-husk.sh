@@ -571,13 +571,36 @@ fi
 if [ ! -s "$DEST/etc/resolv.conf" ]; then
     mkdir -p "$DEST/etc"
     {
-        for ns in $(getprop net.dns1 2>/dev/null) $(getprop net.dns2 2>/dev/null); do
-            case "$ns" in *[0-9]*) echo "nameserver $ns" ;; esac
+        _seen=""
+        # v1.0.31.10: host system DNS first (ConnectivityManager 注入的 LINREN_HOST_DNS、
+        # net.dns1..4); overseas DNS only as backup; short resolver timeout.
+        for ns in ${LINREN_HOST_DNS:-} \
+                  $(getprop net.dns1 2>/dev/null || true) \
+                  $(getprop net.dns2 2>/dev/null || true) \
+                  $(getprop net.dns3 2>/dev/null || true) \
+                  $(getprop net.dns4 2>/dev/null || true); do
+            case "$ns" in
+                ''|*[!0-9a-fA-F:.]*) continue ;;
+            esac
+            case " $_seen " in
+                *" $ns "*) continue ;;
+            esac
+            _seen="${_seen:+$_seen }$ns"
+            echo "nameserver $ns"
         done
-        echo "nameserver 1.1.1.1"
-        echo "nameserver 8.8.8.8"
+        if [ -z "$_seen" ]; then
+            echo "nameserver 223.5.5.5"
+            echo "nameserver 119.29.29.29"
+        fi
+        for ns in 1.1.1.1 8.8.8.8; do
+            case " $_seen " in
+                *" $ns "*) ;;
+                *) echo "nameserver $ns" ;;
+            esac
+        done
+        echo "options timeout:1 attempts:2"
     } > "$DEST/etc/resolv.conf"
-    echo "   wrote etc/resolv.conf ($(grep -c nameserver "$DEST/etc/resolv.conf") nameservers)"
+    echo "   wrote etc/resolv.conf (host DNS first, $(grep -c nameserver "$DEST/etc/resolv.conf") nameservers, timeout=1s)"
 fi
 
 # 2b-2b-0. Mali kbase PanVK 发行快照。发行版 Mesa 只带 DRM/Panthor ICD；在只有

@@ -1,0 +1,4 @@
+<resources>
+    <string name="ai_work_open">未完了のタスク (%1$d)</string>
+    <string name="ai_work_finished">終了したタスク (%1$d)</string>
+</resources>

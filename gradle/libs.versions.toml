@@ -1,0 +1,71 @@
+[versions]
+# Android SDK every module compiles against (platform 37.2).
+compileSdk = "37"
+compileSdkMinor = "2"
+agp = "9.5.3"
+kotlin = "2.5.0"
+# Stable UI and Material 3 Expressive baseline for development builds.
+compose = "1.13.1"
+material3 = "1.5.0"
+activityCompose = "1.13.0"
+coroutines = "1.11.0"
+kotlinxSerialization = "1.13.0"
+okhttp = "5.5.1"
+jsoup = "1.24.1"
+kotlinJsonPatch = "1.0.0"
+aguiKotlin = "0.5.0"
+commonsCompress = "1.28.0"
+work = "2.12.0"
+documentfile = "1.1.0"
+androidxBrowser = "1.10.0"
+markdownRenderer = "0.46.0"
+highlights = "1.2.0"
+junit = "4.13.2"
+junitExt = "1.3.0"
+androidxTest = "1.7.0"
+snakeyaml = "2.7"
+
+[libraries]
+jsoup = { module = "org.jsoup:jsoup", version.ref = "jsoup" }
+compose-ui = { group = "androidx.compose.ui", name = "ui", version.ref = "compose" }
+compose-ui-graphics = { group = "androidx.compose.ui", name = "ui-graphics", version.ref = "compose" }
+compose-ui-tooling = { group = "androidx.compose.ui", name = "ui-tooling", version.ref = "compose" }
+compose-ui-tooling-preview = { group = "androidx.compose.ui", name = "ui-tooling-preview", version.ref = "compose" }
+compose-foundation = { group = "androidx.compose.foundation", name = "foundation", version.ref = "compose" }
+compose-animation = { group = "androidx.compose.animation", name = "animation", version.ref = "compose" }
+compose-material3 = { group = "androidx.compose.material3", name = "material3", version.ref = "material3" }
+
+activity-compose = { group = "androidx.activity", name = "activity-compose", version.ref = "activityCompose" }
+
+kotlinx-coroutines-core = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-core", version.ref = "coroutines" }
+kotlinx-coroutines-test = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-test", version.ref = "coroutines" }
+kotlinx-serialization-json = { group = "org.jetbrains.kotlinx", name = "kotlinx-serialization-json", version.ref = "kotlinxSerialization" }
+
+okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhttp" }
+# Official AG-UI Kotlin SDK: protocol types and serializers.
+agui-kotlin-core = { group = "com.ag-ui.community", name = "kotlin-core", version.ref = "aguiKotlin" }
+# Background agent runs (harness-scheduler).
+androidx-work-runtime = { group = "androidx.work", name = "work-runtime-ktx", version.ref = "work" }
+androidx-documentfile = { group = "androidx.documentfile", name = "documentfile", version.ref = "documentfile" }
+# tar.gz extraction with symlinks (the sandbox root filesystem).
+commons-compress = { group = "org.apache.commons", name = "commons-compress", version.ref = "commonsCompress" }
+# RFC 6902 JSON Patch over kotlinx.serialization — the same library the AG-UI Kotlin SDK uses.
+kotlin-json-patch = { group = "io.github.reidsync", name = "kotlin-json-patch", version.ref = "kotlinJsonPatch" }
+androidx-browser = { group = "androidx.browser", name = "browser", version.ref = "androidxBrowser" }
+
+markdown-renderer-m3 = { group = "com.mikepenz", name = "multiplatform-markdown-renderer-m3", version.ref = "markdownRenderer" }
+highlights = { group = "dev.snipme", name = "highlights", version.ref = "highlights" }
+
+junit = { group = "junit", name = "junit", version.ref = "junit" }
+junit-ext = { group = "androidx.test.ext", name = "junit", version.ref = "junitExt" }
+snakeyaml = { group = "org.yaml", name = "snakeyaml", version.ref = "snakeyaml" }
+androidx-test-runner = { group = "androidx.test", name = "runner", version.ref = "androidxTest" }
+compose-ui-test-junit4 = { group = "androidx.compose.ui", name = "ui-test-junit4", version.ref = "compose" }
+compose-ui-test-manifest = { group = "androidx.compose.ui", name = "ui-test-manifest", version.ref = "compose" }
+
+[plugins]
+android-application = { id = "com.android.application", version.ref = "agp" }
+android-library = { id = "com.android.library", version.ref = "agp" }
+# AGP 9.x has built-in Kotlin; `org.jetbrains.kotlin.android` must not be applied.
+kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
+kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }

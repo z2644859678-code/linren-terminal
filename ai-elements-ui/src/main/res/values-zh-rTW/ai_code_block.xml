@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<resources>
+    <string name="ai_code_start_line">起始行號為 %1$d</string>
+    <string name="ai_code_highlighted">醒目提示第 %1$s 行</string>
+    <string name="ai_code_added">新增第 %1$s 行</string>
+    <string name="ai_code_removed">移除第 %1$s 行</string>
+    <string name="ai_code_copied">已複製程式碼</string>
+</resources>

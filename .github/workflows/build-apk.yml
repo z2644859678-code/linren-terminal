@@ -1,4 +1,4 @@
-name: Build LinRen Terminal APK
+name: Build linren-workbuddy APK
 
 on:
   workflow_dispatch:
@@ -29,12 +29,12 @@ jobs:
         with:
           packages: ''
 
-      - name: Install Android SDK 34 and build-tools
-        run: sdkmanager "platforms;android-34" "build-tools;35.0.0"
+      - name: Install Android SDK 37 and build-tools
+        run: sdkmanager "platforms;android-37" "build-tools;37.0.0"
 
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.7'
+          gradle-version: '9.9.4'
 
       - name: Validate signing configuration
         id: signing
@@ -53,7 +53,7 @@ jobs:
             keytool -list -keystore "$RUNNER_TEMP/linren.jks" \
               -storepass "$LINREN_STORE_PASS" -alias "$LINREN_KEY_ALIAS" >/dev/null
             echo "keystore=$RUNNER_TEMP/linren.jks" >> "$GITHUB_OUTPUT"
-            echo "artifact_name=linren-terminal-arm64-signed" >> "$GITHUB_OUTPUT"
+            echo "artifact_name=linren-arm64-signed" >> "$GITHUB_OUTPUT"
           else
             echo "::error::Signed release requires Actions secrets LINREN_KEYSTORE_BASE64, LINREN_STORE_PASS, LINREN_KEY_PASS, and LINREN_KEY_ALIAS."
             exit 1
@@ -65,13 +65,13 @@ jobs:
           LINREN_STORE_PASS: ${{ secrets.LINREN_STORE_PASS }}
           LINREN_KEY_PASS: ${{ secrets.LINREN_KEY_PASS }}
           LINREN_KEY_ALIAS: ${{ secrets.LINREN_KEY_ALIAS }}
-        run: gradle assembleRelease --no-daemon
+        run: ./gradlew assembleRelease --no-daemon
 
       - name: Verify signed APK
         run: |
           apk="app/build/outputs/apk/release/app-release.apk"
           test -f "$apk" || { echo "::error::Signed release APK was not produced"; exit 1; }
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$apk"
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose "$apk"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4

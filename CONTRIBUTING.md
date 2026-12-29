@@ -20,7 +20,7 @@
 
 ## 提交信息
 
-简要中文或英文均可，建议 `类型: 简述`，例如 `fix: 模型来源状态机未随 /models 校正`。请在 PR 里说明是否涉及 `assets/linren/web`（前端）或 `assets/husk`（第三方资产）——前者需注意覆装同步，后者需同步合规文件。
+简要中文或英文均可，建议 `类型: 简述`，例如 `fix: 模型来源状态机未随 /models 校正`。请在 PR 里说明是否涉及 `assets/linren/agent`、`assets/linren/guest` 或 `assets/husk`（第三方资产）——前两者需注意覆装同步，后者需同步合规文件。
 
 ## 许可证
 

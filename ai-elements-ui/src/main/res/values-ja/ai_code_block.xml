@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<resources>
+    <string name="ai_code_start_line">開始行番号は %1$d</string>
+    <string name="ai_code_highlighted">強調行 %1$s</string>
+    <string name="ai_code_added">追加行 %1$s</string>
+    <string name="ai_code_removed">削除行 %1$s</string>
+    <string name="ai_code_copied">コードをコピーしました</string>
+</resources>

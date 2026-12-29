@@ -24,7 +24,8 @@ assignees: ''
 请附 logcat / 应用日志 / HTTP 请求与响应 / 截图，并标出关键行。不接受无证据的"还是不行"类描述。
 
 ## 是否涉及
-- [ ] 前端 `assets/linren/web`
+- [ ] agent `assets/linren/agent`
+- [ ] guest 脚本 `assets/linren/guest`
 - [ ] agent `/api/*`
 - [ ] 首次启动 / rootfs
 - [ ] 内置 Husk 资产
