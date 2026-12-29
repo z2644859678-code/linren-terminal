@@ -18,6 +18,14 @@ jobs:
           python-version: '3.12'
 
       - name: Run agent security regression tests
+        env:
+          LINREN_HOME: ${{ runner.temp }}/linren-home
+          HUSK_LINREN_HOME: ${{ runner.temp }}/linren-home
+          HUSK_LINREN_WORK: ${{ runner.temp }}/linren-home/work
+          HUSK_LINREN_INBOX: ${{ runner.temp }}/linren-home/inbox
+          HUSK_LINREN_PREVIEW: ${{ runner.temp }}/linren-home/preview
+          HUSK_LINREN_SESSIONS: ${{ runner.temp }}/linren-home/sessions
+          HUSK_LINREN_AI_SERVICES: ${{ runner.temp }}/linren-home/ai_services.json
         run: python -m unittest discover -s tests
 
       - uses: actions/setup-java@v4
