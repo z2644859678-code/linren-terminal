@@ -95,6 +95,13 @@ read -rsp 'Key password: ' LINREN_KEY_PASS; printf '\n'; export LINREN_KEY_PASS
 ./gradlew assembleRelease --no-daemon
 ```
 
+### GitHub Actions 构建与下载 APK
+
+- 推送到 `main` 会自动构建；也可在 GitHub 仓库的 **Actions → Build linren-workbuddy APK → Run workflow** 中选择 `main` 并启动。
+- 未配置签名密钥时会生成 `linren-arm64-unsigned-build` 工件，仅供验证。要生成可发布的签名 APK，先在 **Settings → Secrets and variables → Actions** 添加 `LINREN_KEYSTORE_BASE64`、`LINREN_STORE_PASS`、`LINREN_KEY_PASS`、`LINREN_KEY_ALIAS`，然后重新触发构建；工件名为 `linren-arm64-signed`。
+- 构建成功后打开该次 workflow run，在页面底部 **Artifacts** 区域下载工件 ZIP，再解压取得 APK。工件不是 GitHub Release，且会按仓库的 Actions 工件保留策略过期。
+- 发布 APK 不必创建 Release；若要面向用户正式发布，应使用签名工件，在 **Releases → Draft a new release** 创建版本并上传 APK 与 SHA-256 校验值。详细步骤见 [`docs/RELEASING.md`](docs/RELEASING.md)。
+
 > `targetSdk` 固定为 28：Android 10 起 `targetSdk >= 29` 的应用不能执行自身数据目录里的可执行文件，内置 Linux 运行时将无法启动。请勿“顺手升级”。
 
 ## 目录结构

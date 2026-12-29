@@ -53,29 +53,44 @@ jobs:
             keytool -list -keystore "$RUNNER_TEMP/linren.jks" \
               -storepass "$LINREN_STORE_PASS" -alias "$LINREN_KEY_ALIAS" >/dev/null
             echo "keystore=$RUNNER_TEMP/linren.jks" >> "$GITHUB_OUTPUT"
+            echo "signed=true" >> "$GITHUB_OUTPUT"
             echo "artifact_name=linren-arm64-signed" >> "$GITHUB_OUTPUT"
           else
-            echo "::error::Signed release requires Actions secrets LINREN_KEYSTORE_BASE64, LINREN_STORE_PASS, LINREN_KEY_PASS, and LINREN_KEY_ALIAS."
-            exit 1
+            if [ -n "${LINREN_STORE_PASS}${LINREN_KEY_PASS}${LINREN_KEY_ALIAS}" ]; then
+              echo "::error::Configure LINREN_KEYSTORE_BASE64 along with all signing secrets, or remove partial signing secrets."
+              exit 1
+            fi
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            echo "artifact_name=linren-arm64-unsigned-build" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Build arm64 APK
+        id: build
         env:
           LINREN_KEYSTORE: ${{ steps.signing.outputs.keystore }}
           LINREN_STORE_PASS: ${{ secrets.LINREN_STORE_PASS }}
           LINREN_KEY_PASS: ${{ secrets.LINREN_KEY_PASS }}
           LINREN_KEY_ALIAS: ${{ secrets.LINREN_KEY_ALIAS }}
-        run: ./gradlew assembleRelease --no-daemon
+          SIGNED: ${{ steps.signing.outputs.signed }}
+        run: |
+          ./gradlew assembleRelease --no-daemon
+          if [ "$SIGNED" = "true" ]; then
+            apk="app/build/outputs/apk/release/app-release.apk"
+          else
+            apk="app/build/outputs/apk/release/app-release-unsigned.apk"
+          fi
+          test -f "$apk" || { echo "::error::Expected APK was not produced: $apk"; exit 1; }
+          echo "apk=$apk" >> "$GITHUB_OUTPUT"
 
       - name: Verify signed APK
+        if: steps.signing.outputs.signed == 'true'
         run: |
-          apk="app/build/outputs/apk/release/app-release.apk"
-          test -f "$apk" || { echo "::error::Signed release APK was not produced"; exit 1; }
+          apk="${{ steps.build.outputs.apk }}"
           "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose "$apk"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.signing.outputs.artifact_name }}
-          path: app/build/outputs/apk/release/app-release.apk
+          path: ${{ steps.build.outputs.apk }}
           if-no-files-found: error
