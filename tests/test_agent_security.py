@@ -1,6 +1,7 @@
 import importlib.util
 import unittest
 from pathlib import Path
+from unittest import mock
 
 
 AGENT_PATH = (
@@ -31,6 +32,54 @@ class FrontendTokenInjectionTests(unittest.TestCase):
         result = AGENT.inject_frontend_token(self.page, "test-runtime-token")
         self.assertIn(b'window.__LINREN_TOKEN__="test-runtime-token"', result)
         self.assertIn(self.page, result)
+
+
+class UpstreamTransportTests(unittest.TestCase):
+    class _Handler:
+        def __init__(self, base_url, authorized=True):
+            self.headers = {"X-Linren-Upstream": base_url} if base_url else {}
+            self.authorized = authorized
+            self.json_calls = []
+
+        def _authorized(self):
+            return self.authorized
+
+        def _json(self, body, code=200):
+            self.json_calls.append((body, code))
+
+    def test_remote_http_upstream_is_rejected(self):
+        handler = self._Handler("http://api.example/v1")
+
+        self.assertIsNone(AGENT.Handler._proxy_base(handler))
+        self.assertEqual(handler.json_calls[-1][1], 400)
+
+    def test_https_upstream_is_allowed_and_normalized(self):
+        handler = self._Handler("https://api.example/v1/chat/completions?secret=value")
+
+        self.assertEqual(AGENT.Handler._proxy_base(handler), "https://api.example/v1")
+        self.assertEqual(handler.json_calls, [])
+
+    def test_loopback_http_upstream_is_allowed(self):
+        handler = self._Handler("http://127.0.0.1:8080/v1")
+
+        self.assertEqual(AGENT.Handler._proxy_base(handler), "http://127.0.0.1:8080/v1")
+        self.assertEqual(handler.json_calls, [])
+
+    def test_remote_http_environment_default_is_rejected(self):
+        handler = self._Handler(None)
+
+        with mock.patch.object(AGENT, "UPSTREAM", "http://api.example/v1"):
+            self.assertIsNone(AGENT.Handler._proxy_base(handler))
+
+        self.assertEqual(handler.json_calls[-1][1], 400)
+
+    def test_https_environment_default_is_allowed(self):
+        handler = self._Handler(None)
+
+        with mock.patch.object(AGENT, "UPSTREAM", "https://api.example/v1"):
+            self.assertEqual(AGENT.Handler._proxy_base(handler), "https://api.example/v1")
+
+        self.assertEqual(handler.json_calls, [])
 
 
 if __name__ == "__main__":

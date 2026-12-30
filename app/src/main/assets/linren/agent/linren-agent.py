@@ -2650,9 +2650,10 @@ class Handler(BaseHTTPRequestHandler):
         校验失败时已直接写出错误响应，调用方应返回 None。
         """
         raw_base = (self.headers.get("X-Linren-Upstream") or "").strip()
-        if not raw_base:
-            return UPSTREAM
-        if not self._authorized():
+        is_custom = bool(raw_base)
+        if not is_custom:
+            raw_base = UPSTREAM
+        elif not self._authorized():
             self._json({"ok": False, "error": "unauthorized: custom upstream requires X-Linren-Token"}, 401)
             return None
         if len(raw_base) > 300 or any(ch in raw_base for ch in ("\r", "\n", " ", "\t", "@")):
@@ -2665,6 +2666,9 @@ class Handler(BaseHTTPRequestHandler):
             return None
         if parts.scheme not in ("http", "https") or not parts.hostname:
             self._json({"ok": False, "error": "upstream base must be an absolute http(s) url"}, 400)
+            return None
+        if parts.scheme == "http" and parts.hostname.lower() not in ("localhost", "127.0.0.1", "::1"):
+            self._json({"ok": False, "error": "remote upstreams require HTTPS"}, 400)
             return None
         path = re.sub(r"/(?:chat/completions|models)/?$", "", parts.path or "")
         return urllib.parse.urlunsplit((parts.scheme, parts.netloc, path.rstrip("/"), "", ""))

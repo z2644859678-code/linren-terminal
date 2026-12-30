@@ -152,6 +152,32 @@ class SearchGithubParallelTest(unittest.TestCase):
         self.assertTrue(got.get("ok"), got)
         self.assertLess(dt, 0.8)
         self.assertIn("githubusercontent.com", seen[0][0])
+        self.assertTrue(
+            all(not ("ghproxy" in url and auth) for url, auth in seen),
+            "GitHub credentials must never be sent to a mirror",
+        )
+        self.assertTrue(
+            any("raw.githubusercontent.com" in url and auth == "Bearer ghp_x" for url, auth in seen),
+            "the configured token should still be sent directly to GitHub",
+        )
+
+    def test_13_github_fetch_rejects_non_github_url_before_network(self):
+        with mock.patch.object(ws, "CFG", self.cfg), \
+                mock.patch.object(ws, "urlopen") as open_url:
+            ws.save_services({"github": {"token": "ghp_x"}})
+            result = ws.github_fetch("https://example.com/private.txt")
+
+        self.assertFalse(result.get("ok"))
+        open_url.assert_not_called()
+
+    def test_14_custom_search_rejects_remote_http_before_sending_key(self):
+        with mock.patch.object(ws, "urlopen") as open_url:
+            with self.assertRaisesRegex(ValueError, "require HTTPS"):
+                ws._search_channel_once(
+                    "custom", "http://search.example/api?q=x", "x", 5, 1, "test-secret"
+                )
+
+        open_url.assert_not_called()
 
 
 class XrunTest(unittest.TestCase):

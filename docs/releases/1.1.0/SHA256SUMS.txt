@@ -1,0 +1,2 @@
+58335997dc944fb097092aabffc32ff375e97ba748ff3e2b6ef37639b505bc6d  app-release.apk
+bec7dd9128d27a482de82f35e8b40f01886977ce4abec84642bd9e0d268500ff  linren-arm64-signed.zip

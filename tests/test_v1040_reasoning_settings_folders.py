@@ -381,11 +381,14 @@ class WorkspaceFolderTests(unittest.TestCase):
             except Exception:
                 auth = (getattr(req, "headers", {}) or {}).get("Authorization", "")
             captured.append((url, auth))
+            if "ghproxy" in url:
+                raise OSError("mirror unavailable")
             if "search" in url or "duckduckgo" in url:
                 return _Resp(json.dumps({"results": [{"title": "T", "snippet": "S", "url": "U"}]}).encode())
             return _Resp(b"github-content")
 
         with mock.patch.object(ws, "CFG", cfg_path), mock.patch.object(ws, "urlopen", side_effect=fake_urlopen):
+            ws._clear_network_fail_cache()
             ws.save_services({"search": {"enabled": False}})
             off = ws.web_search("abc")
             self.assertFalse(off.get("ok"))
@@ -402,13 +405,20 @@ class WorkspaceFolderTests(unittest.TestCase):
             captured.clear()
             got = ws.github_fetch("https://raw.githubusercontent.com/a/b/c.txt")
             self.assertTrue(got.get("ok"), got)
-            self.assertTrue(captured[0][0].startswith("https://ghproxy.com/https://raw.githubusercontent.com/"))
-            self.assertEqual(captured[0][1], "Bearer ghp_tok")
+            self.assertTrue(any(
+                url.startswith("https://ghproxy.com/https://raw.githubusercontent.com/") and not auth
+                for url, auth in captured
+            ))
+            self.assertTrue(any(
+                url == "https://raw.githubusercontent.com/a/b/c.txt" and auth == "Bearer ghp_tok"
+                for url, auth in captured
+            ))
             ws.save_services({"github": {"prefer": False, "token": "ghp_tok"}})
             captured.clear()
             got2 = ws.github_fetch("https://raw.githubusercontent.com/a/b/c.txt")
             self.assertTrue(got2.get("ok"), got2)
             self.assertEqual(captured[0][0], "https://raw.githubusercontent.com/a/b/c.txt")
+            self.assertEqual(captured[0][1], "Bearer ghp_tok")
 
 
 class StaticCleanupTests(unittest.TestCase):

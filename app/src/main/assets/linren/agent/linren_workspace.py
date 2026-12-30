@@ -2058,6 +2058,13 @@ def _clear_network_fail_cache() -> None:
 
 def _search_channel_once(name: str, url: str, q: str, limit: int, timeout: float,
                          api_key: str = "") -> List[dict]:
+    if name == "custom":
+        endpoint = urlparse(url)
+        if endpoint.scheme != "https" and not (
+            endpoint.scheme == "http" and endpoint.hostname
+            and endpoint.hostname.lower() in ("localhost", "127.0.0.1", "::1")
+        ):
+            raise ValueError("remote custom search endpoints require HTTPS")
     headers = {"User-Agent": "LinRenTerminal/1.1", "Accept": "application/json"}
     if api_key and name == "custom":
         headers["Authorization"] = "Bearer " + str(api_key)
@@ -2179,13 +2186,32 @@ def github_fetch(url: str) -> dict:
     u = (url or "").strip()
     if not u:
         return _err("空 URL")
-    if "github.com" in u and "/blob/" in u:
-        u = u.replace("github.com", "raw.githubusercontent.com").replace("/blob/", "/")
+    try:
+        parsed = urlparse(u)
+        host = (parsed.hostname or "").lower()
+        port = parsed.port
+    except ValueError:
+        return _err("无效的 GitHub URL")
+    if (
+        parsed.scheme != "https"
+        or host not in ("github.com", "www.github.com", "raw.githubusercontent.com", "api.github.com")
+        or parsed.username is not None
+        or parsed.password is not None
+        or port not in (None, 443)
+    ):
+        return _err("仅支持无内嵌凭据的 HTTPS GitHub URL")
+    if host in ("github.com", "www.github.com") and "/blob/" in parsed.path:
+        parsed = parsed._replace(
+            netloc="raw.githubusercontent.com",
+            path=parsed.path.replace("/blob/", "/", 1),
+        )
+        u = parsed.geturl()
+        host = "raw.githubusercontent.com"
     cfg = load_services().get("github") or {}
     prefer_mirror = bool(cfg.get("prefer", True))
-    if "raw.githubusercontent.com" in u:
+    if host == "raw.githubusercontent.com":
         mirrors = ["https://ghproxy.com/" + u, "https://mirror.ghproxy.com/" + u]
-    elif "github.com" in u:
+    elif host in ("github.com", "www.github.com"):
         mirrors = ["https://ghproxy.com/" + u]
     else:
         mirrors = []
@@ -2204,7 +2230,10 @@ def github_fetch(url: str) -> dict:
             errors.append("%s: 近期失败已缓存（%s）" % (cand[:60], cached))
             return None
         headers = {"User-Agent": "LinRenTerminal/1.1", "Accept": "application/vnd.github+json"}
-        if token:
+        candidate_host = (urlparse(cand).hostname or "").lower()
+        if token and candidate_host in (
+            "github.com", "www.github.com", "raw.githubusercontent.com", "api.github.com"
+        ):
             headers["Authorization"] = "Bearer " + token
         try:
             req = Request(cand, headers=headers)

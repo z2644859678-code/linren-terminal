@@ -17,7 +17,7 @@ The `Build linren-workbuddy APK` workflow runs on pushes to `main` and can be st
 2. Push the release source to `main`, or manually run the APK workflow on `main`; wait for every job step to pass.
 3. Open the successful workflow run, download `linren-arm64-signed` from **Artifacts**, and unzip it. Do not publish the unsigned artifact as an installable release.
 4. Calculate the APK SHA-256 checksum and verify the signature with `apksigner`.
-5. In **Releases → Draft a new release**, choose an unused version tag (for example `v1.1.0` if it is not already present), add the release title and notes, attach the APK and checksum, then publish the release.
+5. In **Releases → Draft a new release**, choose a new tag only after checking `git ls-remote --tags origin` and verifying that the tag's source contains the same `versionName` and `versionCode` as the APK. Never move an existing tag as a routine release step.
 6. Optionally attach `README.md`, `LICENSE`, `NOTICE`, `THIRD_PARTY_NOTICES.md`, and the `LICENSES/` directory contents. The source archive is optional.
 
 ## Before publishing the source
@@ -30,8 +30,15 @@ The `Build linren-workbuddy APK` workflow runs on pushes to `main` and can be st
 
 1. **仓库初始化**：`git init` → 确认 `.gitignore` 已排除 `*.jks`、`local.properties`、`*.apk`、`.gradle/`、 `__pycache__/`、 `*.pyc`；提交前用 `git status --short` 逐条核对。
 2. ** Secrets 配置**（Settings → Secrets and variables → Actions）：`LINREN_KEYSTORE_BASE64`（本地签名 keystore 的 base64，别名 `linren`）、`LINREN_STORE_PASS`、`LINREN_KEY_PASS`、`LINREN_KEY_ALIAS`。**不要把 keystore 或口令放进仓库。**
-3. **签名一致性**：GitHub Release 的 APK 必须与已发布版本使用同一 keystore；1.1.0 正式签名证书 SHA-256 为 `588b8880…64c87`。更换密钥会导致用户无法覆盖升级。
+3. **签名一致性**：1.1.0 Release APK 的实测证书 SHA-256 为 `580e5e255e0e0d9cb6ca838194a8f813cd60c9a83a64c71d041916bf1901fb1a`。1.2.2、1.2.3 与随附的 1.2.4 debug APK 使用 Android Debug 证书（SHA-256 `ae02b9cb338f0496d95f4f4a2d1fa03188258b2b392765009e9d5e7cbd43a217`），与 1.1.0 正式包不同，不能覆盖安装；签名证书变更前必须明确告知用户卸载会丢失本地数据。
 4. **CI 验证**：`python3 -m unittest discover -s tests -q` 与 `./gradlew assembleRelease --no-daemon`；`apksigner verify --verbose` 通过。
 5. **Release 资产**：签名 APK、SHA-256 校验值、`README.md`、`LICENSE`、`NOTICE`、`THIRD_PARTY_NOTICES.md`、`LICENSES/`；源码 zip 可选。
 6. **Release 文案**：写入 1.1.0 完整功能、使用明细、空间说明（本体约 120 MB；非 HTML 完整封装最多预留约 10 GB；日常一般 1 GB 内）、实测性能（50 MB 软件标准 APK 首次约 30 分钟/二次约 5 分钟、内存约 800 MB；套壳首次约 10 分钟/二次约 3 分钟；HTML 直接封装约 2 分钟；Token 约 2 元）与「由 linren 与 WorkBuddy 共同创作」。
 7. **合规复核**：`THIRD_PARTY_NOTICES.md` 与 `LICENSES/` 已标注 1.1.0 移除 `harness/*`、`ai-elements-genui` 与 PRoot/talloc；仍保留 Husk 与 Ubuntu rootfs 的逐包许可与源码获取说明。
+
+## 1.2.4 发布阻断项
+
+- 远端 `1.2.4` tag 已存在，但其源码仍声明 `versionName = "1.1.0"` / `versionCode = 67`；不得把 1.2.4 APK 发布到该 tag，除非先解决源代码与 tag 对应关系。不要强制改写 tag。
+- 随附 APK 可通过 APK Signature Scheme v2 验证，但它是 debuggable 构建并由 Android Debug 证书签名，不是可升级 1.1.0 正式包的 Release APK。
+- 资产 ZIP 不含完整 1.2.4 源码 ZIP或 unsigned APK；其 `backend-port.patch` 对当前源码及已发布的 1.2.3 源码 ZIP 均无法应用。
+- 隐私政策、EULA 与 1.2.4 对应完整源码待确认前，不得把草稿描述为正式政策或声称构建可复现。
