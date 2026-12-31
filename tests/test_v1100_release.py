@@ -88,6 +88,12 @@ class ReleaseWorkflowTest(unittest.TestCase):
         self.assertIn("apksigner", workflow)
         self.assertIn("bundleRelease", workflow)
         self.assertIn("shred", workflow)
+        self.assertIn("--v1-signing-enabled true", workflow)
+        self.assertIn("--v2-signing-enabled true", workflow)
+        self.assertLess(workflow.index("Build unsigned APK and AAB"), workflow.index("Decode and validate keystore"))
+        self.assertLess(workflow.index("Decode and validate keystore"), workflow.index("Zipalign APK"))
+        self.assertLess(workflow.index("verify --verbose"), workflow.index("Upload signed release artifacts"))
+        self.assertLess(workflow.index("Upload signed release artifacts"), workflow.index("Delete temporary keystore"))
 
 
 class SearchGithubParallelTest(unittest.TestCase):
