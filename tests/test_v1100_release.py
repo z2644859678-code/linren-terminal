@@ -76,6 +76,20 @@ class VersionAndNamingTest(unittest.TestCase):
         self.assertFalse((ASSETS / "linren/plugins-examples").exists())
 
 
+class ReleaseWorkflowTest(unittest.TestCase):
+    def test_signed_release_workflow_has_required_guards(self):
+        workflow = (ROOT / ".github/workflows/release.yml").read_text()
+        self.assertIn("tags:", workflow)
+        self.assertIn("workflow_dispatch:", workflow)
+        self.assertNotIn("pull_request:", workflow)
+        for secret in ("KS_B64", "KS_ALIAS", "KS_PASS", "KEY_PASS"):
+            self.assertIn(f"secrets.{secret}", workflow)
+        self.assertIn("zipalign", workflow)
+        self.assertIn("apksigner", workflow)
+        self.assertIn("bundleRelease", workflow)
+        self.assertIn("shred", workflow)
+
+
 class SearchGithubParallelTest(unittest.TestCase):
     def setUp(self):
         ws._clear_network_fail_cache()

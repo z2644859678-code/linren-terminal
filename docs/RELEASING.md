@@ -49,3 +49,4 @@ The `Build linren-workbuddy APK` workflow runs on pushes to `main` and can be st
 - 源码已声明 `versionName = "1.2.5"` / `versionCode = 80`。
 - 随附的 `LinRenTerminal-1.2.5-debug.apk.zip` 中 APK 已核验为 1.2.5 / 80，但其 `debuggable=true`，不得作为正式发布包。
 - 当前可从源码构建出 `debuggable=false` 的 unsigned verification APK；正式签名、证书一致性核验和真机安装测试完成前保持 draft。
+- CI 签名使用 `.github/workflows/release.yml`，仅读取 Secrets `KS_B64`、`KS_ALIAS`、`KS_PASS`、`KEY_PASS`（可选 `KS_TYPE`，默认 JKS）。
