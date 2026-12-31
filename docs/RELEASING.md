@@ -38,7 +38,14 @@ The `Build linren-workbuddy APK` workflow runs on pushes to `main` and can be st
 
 ## 1.2.4 发布阻断项
 
+- **线上更正（2026-12-30）**：GitHub 上的 `1.2.4` Release 曾公开，现已转回 draft 暂停分发；tag 和资产未改。APK SHA-256 为 `13976383fb4f3a092457d34961de664319ed549a7dd4311e9af740ffe91de397`，v2/v3 验签通过但 `debuggable=true`；证书 SHA-256 为 `1c3d97703831c58b24191cc48fc5596f2645c15eedc62de874fba8e88053ac75`，不是 1.1.0 的发布证书。参见 [1.2.4 errata](./releases/1.2.4/ERRATA.md)。
 - 远端 `1.2.4` tag 已存在，但其源码仍声明 `versionName = "1.1.0"` / `versionCode = 67`；不得把 1.2.4 APK 发布到该 tag，除非先解决源代码与 tag 对应关系。不要强制改写 tag。
-- 随附 APK 可通过 APK Signature Scheme v2 验证，但它是 debuggable 构建并由 Android Debug 证书签名，不是可升级 1.1.0 正式包的 Release APK。
+- 本地提供的 1.2.4 资产 ZIP 中的 APK 是 debuggable 且由 Android Debug 证书签名；它与当前线上 APK 是不同文件，不能与线上 APK 的签名结论混为一谈。
 - 资产 ZIP 不含完整 1.2.4 源码 ZIP或 unsigned APK；其 `backend-port.patch` 对当前源码及已发布的 1.2.3 源码 ZIP 均无法应用。
 - 隐私政策、EULA 与 1.2.4 对应完整源码待确认前，不得把草稿描述为正式政策或声称构建可复现。
+
+## 1.2.5 发布状态
+
+- 源码已声明 `versionName = "1.2.5"` / `versionCode = 80`。
+- 随附的 `LinRenTerminal-1.2.5-debug.apk.zip` 中 APK 已核验为 1.2.5 / 80，但其 `debuggable=true`，不得作为正式发布包。
+- 当前可从源码构建出 `debuggable=false` 的 unsigned verification APK；正式签名、证书一致性核验和真机安装测试完成前保持 draft。

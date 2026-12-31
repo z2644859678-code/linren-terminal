@@ -287,7 +287,7 @@ class NativePreviewWiringTests(unittest.TestCase):
         assets = self._read("app/src/main/java/com/linren/terminal/LinuxAssets.kt")
         self.assertIn("1.1.0-native-rt23", assets)
         gradle = self._read("app/build.gradle.kts")
-        self.assertIn("versionCode = 67", gradle)
+        self.assertIn("versionCode = 80", gradle)
 
 
 if __name__ == "__main__":

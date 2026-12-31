@@ -562,8 +562,8 @@ class StaticContractTests(unittest.TestCase):
 
     def test_version_consistency(self):
         gradle = (REPO / "app/build.gradle.kts").read_text()
-        self.assertIn("versionCode = 67", gradle)
-        self.assertIn('versionName = "1.1.0"', gradle)
+        self.assertIn("versionCode = 80", gradle)
+        self.assertIn('versionName = "1.2.5"', gradle)
         assets = LINUX_ASSETS.read_text()
         self.assertIn('GUEST_SCRIPTS_REVISION = "1.1.0-native-rt23"', assets)
         self.assertIn('LINREN_APP_REVISION = "1.1.0-native-rt23"', assets)

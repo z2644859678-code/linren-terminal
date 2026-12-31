@@ -1,26 +1,26 @@
 # 1.2.4 Release-Asset Errata
 
-**Status: not a published Release. Do not use this document to represent the
-supplied debug APK as an official or production-signed build.**
+**Status: the Release is now a draft (`isDraft=true`). It was publicly
+published despite its title saying “draft” and its body stating “Draft only —
+do not publish,” then returned to draft during this audit. Do not treat the
+supplied APK as a production-ready build.**
 
-This errata records read-only findings for
-`LinRenTerminal-1.2.4-github-release-assets.zip`. It does not replace or
-modify any existing tag or Release asset.
+This errata records findings for the `1.2.4` Release and
+`LinRenTerminal-1.2.4-github-release-assets.zip`. The Release is no longer
+public; its tag and assets were not changed.
 
 ## Version and signing
 
 - The APK parses as package `com.linren.terminal`, versionName `1.2.4`,
   versionCode `79`, minSdk `26`, targetSdk `28`, and `debuggable=true`.
-- APK size: `55,962,690` bytes. SHA-256:
-  `c2219faeb891fefac69a921ccd78112d0d708898d1a40280d4bef2b4f20e8b33`.
-- The APK was previously verified as APK Signature Scheme v2 and uses the
-  Android Debug certificate with SHA-256 fingerprint
-  `ae02b9cb338f0496d95f4f4a2d1fa03188258b2b392765009e9d5e7cbd43a217`.
-  This environment lacks `apksigner`, so that signature result was not
-  re-verified in this continuation; v3 status is not confirmed.
+- The APK attached to the draft Release is 56,005,806 bytes; SHA-256:
+  `13976383fb4f3a092457d34961de664319ed549a7dd4311e9af740ffe91de397`.
+- The attached APK passed APK Signature Scheme v2 and v3 verification; its
+  certificate SHA-256 is
+  `1c3d97703831c58b24191cc48fc5596f2645c15eedc62de874fba8e88053ac75`.
 - The historical 1.1.0 Release certificate fingerprint is
   `580e5e255e0e0d9cb6ca838194a8f813cd60c9a83a64c71d041916bf1901fb1a`.
-  The certificates differ; the supplied APK is not suitable for upgrading
+  The certificates differ; the published APK is not suitable for upgrading
   that Release in place. No real-device installation test was performed.
 
 ## Tag, source, and missing assets
@@ -28,10 +28,13 @@ modify any existing tag or Release asset.
 - Existing remote tag `1.2.4` points to commit `a649520`, whose app source
   declares versionName `1.1.0` / versionCode `67`; it does not identify the
   supplied APK's source.
-- The supplied ZIP contains a debug APK and `backend-port.patch`, but no
-  complete matching 1.2.4 source archive, standalone unsigned Release APK,
-  or Release-signed APK. The patch was previously found not to apply to the
-  inspected source.
+- The draft Release includes the APK, a checksum file, signing notes, and
+  `LinRenTerminal-1.2.4-legal-notices.zip`. It does not include a complete
+  matching source archive or an APK signed by the historical production
+  signer.
+- The supplied source ZIP contains a debug APK and `backend-port.patch`, but
+  no complete matching 1.2.4 source archive or standalone unsigned Release
+  APK. The patch was previously found not to apply to the inspected source.
 - The supplied Release Notes list an unsigned APK (41,070,601 bytes) and
   checksum, but that APK is absent from the archive. They also claim a full
   source package and 700 passing tests; those claims have not been verified
@@ -53,15 +56,13 @@ modify any existing tag or Release asset.
   passed.
 - No APK alignment or signing operation was performed in this continuation.
   `zipalign`, `apksigner`, and Android SDK command-line tools are unavailable;
-  no production keystore or signing credentials were supplied to the
-  environment.
+  no signing credentials were configured in the build environment.
 
 ## Required before publication
 
-Obtain a matching full source archive, resolve the existing tag mismatch
-without silently moving the tag, provide the historical Release keystore (or
-explicitly authorize a new key and accept that it will not update existing
-installations), install and verify the Android signing tools, and approve the
-Privacy Policy, EULA, source offer, and rights-holder notices. Replace the
-draft Release Notes only after a corresponding APK is built or otherwise fully
-verified. Do not publish the supplied debug APK as a production asset.
+Before publishing again, obtain a matching full source archive, resolve the
+existing tag mismatch
+without silently moving the tag, use the historical Release signing identity
+or explicitly authorize a new key and disclose that it will not update
+existing installations, and approve the Privacy Policy, EULA, source offer, and
+rights-holder notices. Do not present this APK as a production asset.

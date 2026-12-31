@@ -35,8 +35,8 @@ android {
         // LinuxHub 官方同样钉死 targetSdk = 28，注释写明这是容器运行时的硬要求。
         minSdk = 26
         targetSdk = 28
-        versionCode = 67
-        versionName = "1.1.0"
+        versionCode = 80
+        versionName = "1.2.5"
         ndk { abiFilters += listOf("arm64-v8a") }
     }
 

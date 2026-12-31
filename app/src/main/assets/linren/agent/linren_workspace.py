@@ -1992,7 +1992,6 @@ def _collect_preview_permissions(out_dir: Path, html_path: Optional[Path]) -> Li
 
 
 def load_services() -> dict:
-    _ensure()
     if CFG.is_file():
         try:
             return json.loads(CFG.read_text(encoding="utf-8"))

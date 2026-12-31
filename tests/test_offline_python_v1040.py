@@ -161,8 +161,8 @@ class AssetsAndVersionTest(unittest.TestCase):
 
     def test_22_gradle_version_bumped(self):
         s = (ROOT / "app/build.gradle.kts").read_text()
-        self.assertIn("versionCode = 67", s)
-        self.assertIn('versionName = "1.1.0"', s)
+        self.assertIn("versionCode = 80", s)
+        self.assertIn('versionName = "1.2.5"', s)
 
     def test_23_readme_and_notices(self):
         rd = (ROOT / "README.md").read_text()

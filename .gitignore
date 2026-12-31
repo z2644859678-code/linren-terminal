@@ -21,6 +21,11 @@ signing.properties
 *.apk
 *.apk.idsig
 *.aab
+/LinRenTerminal-1.2.4-release.apk.sha256
+/LinRenTerminal-1.2.4-signing-notes.md
+/LinRenTerminal-1.2.4-release-notes-draft.md
+/LinRenTerminal-1.2.4-upload-manifest.txt
+/LinRenTerminal-1.2.4-legal-notices.zip
 *.log
 *.tmp
 *.swp

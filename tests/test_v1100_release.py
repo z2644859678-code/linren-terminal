@@ -37,8 +37,8 @@ class _Resp:
 class VersionAndNamingTest(unittest.TestCase):
     def test_01_version_1_1_0(self):
         gradle = (ROOT / "app/build.gradle.kts").read_text()
-        self.assertIn("versionCode = 67", gradle)
-        self.assertIn('versionName = "1.1.0"', gradle)
+        self.assertIn("versionCode = 80", gradle)
+        self.assertIn('versionName = "1.2.5"', gradle)
         la = (ROOT / "app/src/main/java/com/linren/terminal/LinuxAssets.kt").read_text()
         self.assertIn('GUEST_SCRIPTS_REVISION = "1.1.0-native-rt23"', la)
         self.assertIn('LINREN_APP_REVISION = "1.1.0-native-rt23"', la)
