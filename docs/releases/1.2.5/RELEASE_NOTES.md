@@ -6,7 +6,7 @@
 - Version: `1.2.5`
 - Version code: `80`
 - ABI: `arm64-v8a`
-- Build type: unsigned verification Release (`debuggable=false`)
+- Release build: CI-signed APK and AAB (`debuggable=false`)
 
 ## Corrections
 
@@ -19,5 +19,5 @@
 
 - 571 Python tests pass.
 - `./gradlew assembleRelease --no-daemon` succeeds.
-- The unsigned verification APK declares versionName `1.2.5`, versionCode
-  `80`, package `com.linren.terminal`, and `debuggable=false`.
+- CI signs the aligned APK with v1 and v2 schemes, verifies the APK and AAB,
+  and only then uploads the release artifacts.

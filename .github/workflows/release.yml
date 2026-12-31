@@ -57,16 +57,16 @@ jobs:
 
       - name: Validate signing secrets
         env:
-          KS_B64: ${{ secrets.KS_B64 }}
-          KS_ALIAS: ${{ secrets.KS_ALIAS }}
-          KS_PASS: ${{ secrets.KS_PASS }}
-          KEY_PASS: ${{ secrets.KEY_PASS }}
+          KS_B64: ${{ secrets.LINREN_KEYSTORE_BASE64 }}
+          KS_ALIAS: ${{ secrets.LINREN_KEY_ALIAS }}
+          KS_PASS: ${{ secrets.LINREN_STORE_PASS }}
+          KEY_PASS: ${{ secrets.LINREN_KEY_PASS }}
         run: |
           set -eu
-          test -n "$KS_B64" || { echo "::error::Missing required secret KS_B64"; exit 1; }
-          test -n "$KS_ALIAS" || { echo "::error::Missing required secret KS_ALIAS"; exit 1; }
-          test -n "$KS_PASS" || { echo "::error::Missing required secret KS_PASS"; exit 1; }
-          test -n "$KEY_PASS" || { echo "::error::Missing required secret KEY_PASS"; exit 1; }
+          test -n "$KS_B64" || { echo "::error::Missing required secret LINREN_KEYSTORE_BASE64"; exit 1; }
+          test -n "$KS_ALIAS" || { echo "::error::Missing required secret LINREN_KEY_ALIAS"; exit 1; }
+          test -n "$KS_PASS" || { echo "::error::Missing required secret LINREN_STORE_PASS"; exit 1; }
+          test -n "$KEY_PASS" || { echo "::error::Missing required secret LINREN_KEY_PASS"; exit 1; }
 
       - name: Build unsigned APK and AAB
         run: |
@@ -77,9 +77,9 @@ jobs:
 
       - name: Decode and validate keystore
         env:
-          KS_B64: ${{ secrets.KS_B64 }}
-          KS_ALIAS: ${{ secrets.KS_ALIAS }}
-          KS_PASS: ${{ secrets.KS_PASS }}
+          KS_B64: ${{ secrets.LINREN_KEYSTORE_BASE64 }}
+          KS_ALIAS: ${{ secrets.LINREN_KEY_ALIAS }}
+          KS_PASS: ${{ secrets.LINREN_STORE_PASS }}
         run: |
           set -eu
           umask 077
@@ -109,9 +109,9 @@ jobs:
 
       - name: Sign APK and AAB
         env:
-          KS_ALIAS: ${{ secrets.KS_ALIAS }}
-          KS_PASS: ${{ secrets.KS_PASS }}
-          KEY_PASS: ${{ secrets.KEY_PASS }}
+          KS_ALIAS: ${{ secrets.LINREN_KEY_ALIAS }}
+          KS_PASS: ${{ secrets.LINREN_STORE_PASS }}
+          KEY_PASS: ${{ secrets.LINREN_KEY_PASS }}
         run: |
           set -eu
           "$ANDROID_HOME/build-tools/37.0.0/apksigner" sign \
@@ -135,8 +135,8 @@ jobs:
 
       - name: Verify signed APK and AAB
         env:
-          KS_ALIAS: ${{ secrets.KS_ALIAS }}
-          KS_PASS: ${{ secrets.KS_PASS }}
+          KS_ALIAS: ${{ secrets.LINREN_KEY_ALIAS }}
+          KS_PASS: ${{ secrets.LINREN_STORE_PASS }}
         run: |
           set -eu
           apk="app/build/outputs/apk/release/LinRenTerminal-1.2.5-release.apk"
@@ -179,11 +179,15 @@ jobs:
           fi
           apk="app/build/outputs/apk/release/LinRenTerminal-1.2.5-release.apk"
           aab="app/build/outputs/bundle/release/app-release.aab"
+          git fetch origin main
+          notes_file="$(mktemp "$RUNNER_TEMP/linren-release-notes.XXXXXX")"
+          trap 'rm -f "$notes_file"' EXIT
+          git show origin/main:docs/releases/1.2.5/RELEASE_NOTES.md > "$notes_file"
           sha256sum "$apk" "$aab" > "LinRenTerminal-1.2.5-SHA256SUMS.txt"
           gh release create "$tag" \
             --repo "$GITHUB_REPOSITORY" \
             --title "LinRen Terminal ${tag#v}" \
-            --notes-file docs/releases/1.2.5/RELEASE_NOTES.md \
+            --notes-file "$notes_file" \
             "${release_args[@]}" \
             "$apk" \
             "$aab" \

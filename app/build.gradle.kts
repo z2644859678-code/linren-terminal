@@ -13,6 +13,7 @@ if (keystorePath != null && keystoreFile?.isFile != true) {
     throw GradleException("LINREN_KEYSTORE points to a missing file")
 }
 val hasKeystore = keystoreFile != null
+val releaseStoreType = System.getenv("LINREN_KEYSTORE_TYPE")?.takeIf { it.isNotBlank() } ?: "JKS"
 val releaseStorePassword = System.getenv("LINREN_STORE_PASS")
 val releaseKeyPassword = System.getenv("LINREN_KEY_PASS")
 val releaseKeyAlias = System.getenv("LINREN_KEY_ALIAS")
@@ -44,6 +45,7 @@ android {
         if (hasKeystore) {
             create("release") {
                 storeFile = requireNotNull(keystoreFile)
+                storeType = releaseStoreType
                 storePassword = requireNotNull(releaseStorePassword)
                 keyAlias = requireNotNull(releaseKeyAlias)
                 keyPassword = requireNotNull(releaseKeyPassword)

@@ -52,15 +52,25 @@ jobs:
           LINREN_KEY_PASS: ${{ secrets.LINREN_KEY_PASS }}
           LINREN_KEY_ALIAS: ${{ secrets.LINREN_KEY_ALIAS }}
         run: |
+          set -eu
           if [ -n "$KEYSTORE_B64" ]; then
             test -n "$LINREN_STORE_PASS" || { echo "::error::LINREN_STORE_PASS is required with a release keystore"; exit 1; }
             test -n "$LINREN_KEY_PASS" || { echo "::error::LINREN_KEY_PASS is required with a release keystore"; exit 1; }
             test -n "$LINREN_KEY_ALIAS" || { echo "::error::LINREN_KEY_ALIAS is required with a release keystore"; exit 1; }
             umask 077
-            printf '%s' "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/linren.jks"
-            keytool -list -keystore "$RUNNER_TEMP/linren.jks" \
-              -storepass "$LINREN_STORE_PASS" -alias "$LINREN_KEY_ALIAS" >/dev/null
-            echo "keystore=$RUNNER_TEMP/linren.jks" >> "$GITHUB_OUTPUT"
+            keystore="$(mktemp "$RUNNER_TEMP/linren-release.XXXXXX")"
+            echo "keystore=$keystore" >> "$GITHUB_OUTPUT"
+            printf '%s' "$KEYSTORE_B64" | base64 --decode > "$keystore"
+            chmod 600 "$keystore"
+            magic="$(od -An -tx1 -N4 "$keystore" | tr -d ' \n')"
+            if [ "$magic" = "feedfeed" ]; then
+              store_type=JKS
+            else
+              store_type=PKCS12
+            fi
+            keytool -list -keystore "$keystore" -storetype "$store_type" \
+              -storepass:env LINREN_STORE_PASS -alias "$LINREN_KEY_ALIAS" >/dev/null
+            echo "keystore_type=$store_type" >> "$GITHUB_OUTPUT"
             echo "signed=true" >> "$GITHUB_OUTPUT"
             echo "artifact_name=linren-arm64-signed" >> "$GITHUB_OUTPUT"
           else
@@ -76,6 +86,7 @@ jobs:
         id: build
         env:
           LINREN_KEYSTORE: ${{ steps.signing.outputs.keystore }}
+          LINREN_KEYSTORE_TYPE: ${{ steps.signing.outputs.keystore_type }}
           LINREN_STORE_PASS: ${{ secrets.LINREN_STORE_PASS }}
           LINREN_KEY_PASS: ${{ secrets.LINREN_KEY_PASS }}
           LINREN_KEY_ALIAS: ${{ secrets.LINREN_KEY_ALIAS }}
@@ -102,3 +113,12 @@ jobs:
           name: ${{ steps.signing.outputs.artifact_name }}
           path: ${{ steps.build.outputs.apk }}
           if-no-files-found: error
+
+      - name: Delete temporary keystore
+        if: always()
+        env:
+          KEYSTORE: ${{ steps.signing.outputs.keystore }}
+        run: |
+          if [ -n "${KEYSTORE:-}" ] && [ -f "$KEYSTORE" ]; then
+            shred -u "$KEYSTORE" 2>/dev/null || rm -f "$KEYSTORE"
+          fi

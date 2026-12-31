@@ -82,7 +82,12 @@ class ReleaseWorkflowTest(unittest.TestCase):
         self.assertIn("tags:", workflow)
         self.assertIn("workflow_dispatch:", workflow)
         self.assertNotIn("pull_request:", workflow)
-        for secret in ("KS_B64", "KS_ALIAS", "KS_PASS", "KEY_PASS"):
+        for secret in (
+            "LINREN_KEYSTORE_BASE64",
+            "LINREN_KEY_ALIAS",
+            "LINREN_STORE_PASS",
+            "LINREN_KEY_PASS",
+        ):
             self.assertIn(f"secrets.{secret}", workflow)
         self.assertIn("zipalign", workflow)
         self.assertIn("apksigner", workflow)
@@ -90,6 +95,10 @@ class ReleaseWorkflowTest(unittest.TestCase):
         self.assertIn("shred", workflow)
         self.assertIn("--v1-signing-enabled true", workflow)
         self.assertIn("--v2-signing-enabled true", workflow)
+        gradle = (ROOT / "app/build.gradle.kts").read_text()
+        build_workflow = (ROOT / ".github/workflows/build-apk.yml").read_text()
+        self.assertIn("storeType = releaseStoreType", gradle)
+        self.assertIn("LINREN_KEYSTORE_TYPE: ${{ steps.signing.outputs.keystore_type }}", build_workflow)
         self.assertLess(workflow.index("Build unsigned APK and AAB"), workflow.index("Decode and validate keystore"))
         self.assertLess(workflow.index("Decode and validate keystore"), workflow.index("Zipalign APK"))
         self.assertLess(workflow.index("verify --verbose"), workflow.index("Upload signed release artifacts"))
